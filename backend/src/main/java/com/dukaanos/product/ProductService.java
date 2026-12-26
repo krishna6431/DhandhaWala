@@ -51,6 +51,45 @@ public class ProductService {
         return product;
     }
 
+    /**
+     * Applies a stock change atomically. ConcurrentHashMap.compute holds the
+     * per-key lock while checking and updating, so two simultaneous sales of
+     * the last unit cannot both succeed and drive stock negative. In
+     * PostgreSQL this becomes a conditional UPDATE ... WHERE stock >= qty,
+     * or a row lock with SELECT ... FOR UPDATE.
+     */
+    public Product adjustStock(String shopSlug, String sku, int delta) {
+        requireShop(shopSlug);
+        if (delta == 0) {
+            throw new IllegalArgumentException("Stock delta must not be zero");
+        }
+        String normalizedSku = normalizeSku(sku);
+        Product updated = productsByShopAndSku.compute(key(shopSlug, normalizedSku), (key, product) -> {
+            if (product == null) {
+                throw new ProductNotFoundException(shopSlug, normalizedSku);
+            }
+            int newQuantity = product.stockQuantity() + delta;
+            if (newQuantity < 0) {
+                throw new InsufficientStockException(normalizedSku, product.stockQuantity(), -delta);
+            }
+            return product.withStockQuantity(newQuantity);
+        });
+        return updated;
+    }
+
+    public List<Product> listLowStockProducts(String shopSlug, int threshold) {
+        requireShop(shopSlug);
+        if (threshold < 0) {
+            throw new IllegalArgumentException("Low-stock threshold must not be negative");
+        }
+        return productsByShopAndSku.values().stream()
+                .filter(product -> product.shopSlug().equals(shopSlug) && product.active())
+                .filter(product -> product.stockQuantity() <= threshold)
+                .sorted(Comparator.comparingInt(Product::stockQuantity)
+                        .thenComparing(Product::name, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
     public List<Product> listProducts(String shopSlug) {
         requireShop(shopSlug);
         return productsByShopAndSku.values().stream()

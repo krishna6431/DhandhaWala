@@ -13,4 +13,8 @@ public record Product(
         String category,
         boolean active,
         Instant createdAt) {
+
+    Product withStockQuantity(int newStockQuantity) {
+        return new Product(id, shopSlug, name, sku, pricePaise, newStockQuantity, category, active, createdAt);
+    }
 }

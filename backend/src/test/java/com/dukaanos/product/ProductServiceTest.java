@@ -57,6 +57,41 @@ class ProductServiceTest {
     }
 
     @Test
+    void adjustsStockForRestockAndSale() {
+        productService.createProduct("sharma-kirana-store",
+                new CreateProductRequest("Atta 10kg", "ATTA-10", 54900, 25, "Grocery"));
+
+        assertEquals(30, productService.adjustStock("sharma-kirana-store", "atta-10", 5).stockQuantity());
+        assertEquals(28, productService.adjustStock("sharma-kirana-store", "ATTA-10", -2).stockQuantity());
+    }
+
+    @Test
+    void rejectsSaleBeyondAvailableStock() {
+        productService.createProduct("sharma-kirana-store",
+                new CreateProductRequest("Atta 10kg", "ATTA-10", 54900, 1, "Grocery"));
+
+        assertThrows(InsufficientStockException.class,
+                () -> productService.adjustStock("sharma-kirana-store", "ATTA-10", -2));
+        assertEquals(1, productService.listProducts("sharma-kirana-store").get(0).stockQuantity());
+    }
+
+    @Test
+    void listsLowStockProductsFirst() {
+        productService.createProduct("sharma-kirana-store",
+                new CreateProductRequest("Atta 10kg", "ATTA-10", 54900, 25, "Grocery"));
+        productService.createProduct("sharma-kirana-store",
+                new CreateProductRequest("Rice 5kg", "RICE-5", 39900, 3, "Grocery"));
+        productService.createProduct("sharma-kirana-store",
+                new CreateProductRequest("Sugar 1kg", "SUGAR-1", 4500, 0, "Grocery"));
+
+        var lowStock = productService.listLowStockProducts("sharma-kirana-store", 5);
+
+        assertEquals(2, lowStock.size());
+        assertEquals("SUGAR-1", lowStock.get(0).sku());
+        assertEquals("RICE-5", lowStock.get(1).sku());
+    }
+
+    @Test
     void rejectsProductForUnknownShop() {
         assertThrows(ShopNotFoundException.class, () -> productService.createProduct(
                 "no-such-shop",
