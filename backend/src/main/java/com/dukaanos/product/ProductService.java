@@ -90,6 +90,16 @@ public class ProductService {
                 .toList();
     }
 
+    public Product getProduct(String shopSlug, String sku) {
+        requireShop(shopSlug);
+        String normalizedSku = normalizeSku(sku);
+        Product product = productsByShopAndSku.get(key(shopSlug, normalizedSku));
+        if (product == null) {
+            throw new ProductNotFoundException(shopSlug, normalizedSku);
+        }
+        return product;
+    }
+
     public List<Product> listProducts(String shopSlug) {
         requireShop(shopSlug);
         return productsByShopAndSku.values().stream()
