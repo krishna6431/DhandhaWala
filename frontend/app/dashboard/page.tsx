@@ -1,4 +1,15 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  apiFetch,
+  clearSession,
+  getSavedShop,
+  getToken,
+  SessionUser,
+} from "../lib/api";
 import { ModuleIcon, icons } from "../icons";
 
 const navItems: { label: string; href: string; active: boolean; icon: keyof typeof icons }[] = [
@@ -51,6 +62,48 @@ const quickActions: {
 ];
 
 export default function DashboardPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [checked, setChecked] = useState(false);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+    apiFetch<SessionUser>("/api/auth/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((me) => {
+        setUser(me);
+        setChecked(true);
+      })
+      .catch(() => {
+        clearSession();
+        router.replace("/login");
+      });
+  }, [router]);
+
+  if (!checked) {
+    return (
+      <main>
+        <section className="success-card glass">
+          <p className="eyebrow">Dashboard</p>
+          <h1>Checking your login...</h1>
+        </section>
+      </main>
+    );
+  }
+
+  const shop = getSavedShop();
+  const shopLabel = shop?.name ?? user?.shopSlug ?? "Your shop";
+
+  function handleLogout() {
+    clearSession();
+    router.replace("/login");
+  }
+
   return (
     <div className="dashboard">
       <aside className="sidebar glass">
@@ -60,7 +113,7 @@ export default function DashboardPage() {
           </span>
           DhandhaWala
         </Link>
-        <p className="shop-name">Your shop</p>
+        <p className="shop-name">{shopLabel}</p>
         <nav aria-label="Dashboard">
           <ul className="nav-list">
             {navItems.map((item) => (
@@ -89,13 +142,16 @@ export default function DashboardPage() {
           <div>
             <p className="eyebrow">Dashboard</p>
             <h1 className="dashboard-title">
-              Good day, <span className="gradient-text">shopkeeper.</span>
+              Good day, <span className="gradient-text">{shopLabel}.</span>
             </h1>
             <p className="dashboard-subtitle">
               Sales, stock, orders, and udhaar - your whole dukaan at a glance.
             </p>
           </div>
-          <span className="status-pill">Backend: /api/health</span>
+          <span className="status-pill">{user?.email}</span>
+          <button className="secondary-link logout-button" type="button" onClick={handleLogout}>
+            Log out
+          </button>
         </header>
 
         <div className="stat-grid">

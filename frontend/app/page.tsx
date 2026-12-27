@@ -78,7 +78,7 @@ export default function Home() {
         <nav className="topnav-links" aria-label="Main">
           <Link href="#modules">Modules</Link>
           <Link href="#how">How it works</Link>
-          <Link href="/dashboard">Dashboard</Link>
+          <Link href="/login">Login</Link>
           <Link className="topnav-cta" href="/onboarding">
             Set up your shop
           </Link>

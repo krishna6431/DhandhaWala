@@ -2,8 +2,15 @@
 
 import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
+import { ApiError, apiFetch, login, saveShop } from "../lib/api";
 
 type ShopType = "kirana" | "instagram" | "general";
+
+const apiShopType: Record<ShopType, string> = {
+  kirana: "KIRANA",
+  instagram: "INSTAGRAM_SELLER",
+  general: "GENERAL",
+};
 
 const shopTypes: { value: ShopType; label: string; hint: string }[] = [
   { value: "kirana", label: "Kirana / grocery shop", hint: "Inventory, billing and udhaar first" },
@@ -41,20 +48,61 @@ export default function OnboardingPage() {
   const [shopType, setShopType] = useState<ShopType>("kirana");
   const [city, setCity] = useState("");
   const [upiId, setUpiId] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
 
   const slug = useMemo(() => toSlug(shopName) || "your-shop", [shopName]);
   const canContinue = shopName.trim().length > 1 && ownerName.trim().length > 1;
 
-  function handleSubmit(event: FormEvent) {
+  async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    // Local only for now. Auth and the shop API land in the next slices,
-    // and this payload becomes the POST /api/shops request body.
-    localStorage.setItem(
-      "dukaanos-shop",
-      JSON.stringify({ shopName, ownerName, shopType, city, upiId, slug }),
-    );
-    setSaved(true);
+    setError("");
+    setBusy(true);
+    try {
+      // 1. Create the shop on the backend, 2. register the owner account
+      // for that shop, 3. log in so the dashboard opens authenticated.
+      const shop = await apiFetch<{ slug: string }>("/api/shops", {
+        method: "POST",
+        body: JSON.stringify({
+          name: shopName.trim(),
+          ownerName: ownerName.trim(),
+          type: apiShopType[shopType],
+          city: city.trim(),
+          upiId: upiId.trim() || null,
+        }),
+      });
+      saveShop(shop);
+      try {
+        await apiFetch("/api/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            email: email.trim(),
+            password,
+            shopSlug: shop.slug,
+            role: "OWNER",
+          }),
+        });
+      } catch (err) {
+        // Email already registered: fall through to login with the same
+        // password instead of stranding the user after shop creation.
+        if (!(err instanceof ApiError && err.status === 409)) throw err;
+      }
+      await login(email.trim(), password);
+      setSaved(true);
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 409
+          ? "A shop with this name already exists. Try a slightly different shop name, or log in if it is yours."
+          : err instanceof Error
+            ? err.message
+            : "Shop creation failed. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (saved) {
@@ -80,8 +128,8 @@ export default function OnboardingPage() {
             {shopName} is <span className="gradient-text">ready.</span>
           </h1>
           <p className="subtext">
-            Your storefront link will be dhandhawala.vercel.app/shop/{slug}. Next
-            we add login and staff roles, then your first products.
+            Your storefront link will be dhandhawala.vercel.app/shop/{slug}. You
+            are logged in as the owner - next, add your first products.
           </p>
           <div className="cta-row">
             <Link className="cta-link" href="/dashboard">
@@ -107,7 +155,7 @@ export default function OnboardingPage() {
           DhandhaWala
         </Link>
         <nav className="topnav-links" aria-label="Main">
-          <Link href="/dashboard">Dashboard</Link>
+          <Link href="/login">Login</Link>
           <Link className="topnav-cta" href="/">
             Home
           </Link>
@@ -216,6 +264,7 @@ export default function OnboardingPage() {
                   value={city}
                   onChange={(event) => setCity(event.target.value)}
                   placeholder="Gurugram"
+                  required
                 />
               </label>
               <label>
@@ -226,20 +275,51 @@ export default function OnboardingPage() {
                   placeholder="yourshop@upi"
                 />
               </label>
+              <label>
+                Email for login
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
+                />
+              </label>
+              <label>
+                Create a password
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+              </label>
               <p className="storefront-preview">
                 Storefront preview:{" "}
                 <strong>dhandhawala.vercel.app/shop/{slug}</strong> - this is the
                 link you will share on Instagram and WhatsApp.
               </p>
+              {error ? (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
               <div className="form-actions">
                 <button className="secondary-link" type="button" onClick={() => setStep(1)}>
                   Back
                 </button>
-                <button className="cta-link" type="submit">
-                  Create my shop
+                <button className="cta-link" type="submit" disabled={busy}>
+                  {busy ? "Creating your shop..." : "Create my shop"}
                   <span aria-hidden="true">→</span>
                 </button>
               </div>
+              <p className="form-note">
+                Already have a shop? <Link href="/login">Log in</Link>
+              </p>
             </>
           )}
         </form>

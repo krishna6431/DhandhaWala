@@ -1,0 +1,93 @@
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ?? "https://dhandhawala-backend.onrender.com";
+
+export type SessionUser = {
+  id: string;
+  email: string;
+  shopSlug: string;
+  role: string;
+};
+
+const TOKEN_KEY = "dhandhawala-token";
+const USER_KEY = "dhandhawala-user";
+const SHOP_KEY = "dhandhawala-shop";
+
+export function saveSession(token: string, user: SessionUser) {
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
+}
+
+export function getToken(): string | null {
+  return typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY);
+}
+
+export function getSavedUser(): SessionUser | null {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? (JSON.parse(raw) as SessionUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveShop(shop: unknown) {
+  localStorage.setItem(SHOP_KEY, JSON.stringify(shop));
+}
+
+export function getSavedShop(): { name?: string; slug?: string } | null {
+  try {
+    const raw = localStorage.getItem(SHOP_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSession() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(SHOP_KEY);
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+    });
+  } catch {
+    throw new ApiError(0, "Cannot reach the server. It may be waking up - wait a few seconds and try again.");
+  }
+  const text = await response.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  if (!response.ok) {
+    const message =
+      (data as { message?: string })?.message ??
+      (typeof data === "string" && data ? data : `Request failed (${response.status})`);
+    throw new ApiError(response.status, message);
+  }
+  return data as T;
+}
+
+export async function login(email: string, password: string) {
+  const result = await apiFetch<{ token: string; user: SessionUser }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  saveSession(result.token, result.user);
+  return result.user;
+}
