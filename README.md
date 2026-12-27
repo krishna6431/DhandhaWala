@@ -16,7 +16,10 @@ The backend sleeps when idle on the current hosting tier, so the first request c
 
 ## Stack
 
-- Backend: Java 25, Spring Boot 4.2.1, PostgreSQL, Redis, Docker
+- Backend: Java 25, Spring Boot 4.2.1, PostgreSQL (Neon), Docker
+- Login: email + password, Continue with Google (OAuth 2.0), email OTP
+- Persistence and each login method switch on when their environment
+  variables are set in Render - see `docs/AUTH_AND_DATABASE.md`
 - Frontend: Next.js 16.5.2, React 19.2, TypeScript
 - Daily habit: one small, meaningful commit every day
 

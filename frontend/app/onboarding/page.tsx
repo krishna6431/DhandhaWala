@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
-import { ApiError, apiFetch, login, saveShop } from "../lib/api";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ApiError, apiFetch, completeGoogleSignup, login, saveShop } from "../lib/api";
 
 type ShopType = "kirana" | "instagram" | "general";
 
@@ -53,6 +53,18 @@ export default function OnboardingPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  // Set when arriving from "Continue with Google" as a brand-new user:
+  // Google already proved the email, so no email/password fields needed.
+  const [pendingToken, setPendingToken] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const token = params.get("pendingToken");
+    if (token) {
+      setPendingToken(token);
+      window.history.replaceState(null, "", "/onboarding");
+    }
+  }, []);
 
   const slug = useMemo(() => toSlug(shopName) || "your-shop", [shopName]);
   const canContinue = shopName.trim().length > 1 && ownerName.trim().length > 1;
@@ -75,6 +87,11 @@ export default function OnboardingPage() {
         }),
       });
       saveShop(shop);
+      if (pendingToken) {
+        await completeGoogleSignup(pendingToken, shop.slug);
+        setSaved(true);
+        return;
+      }
       try {
         await apiFetch("/api/auth/register", {
           method: "POST",
@@ -275,6 +292,12 @@ export default function OnboardingPage() {
                   placeholder="yourshop@upi"
                 />
               </label>
+              {pendingToken ? (
+                <p className="form-note">
+                  You are signed in with Google - just finish your shop details.
+                </p>
+              ) : (
+                <>
               <label>
                 Email for login
                 <input
@@ -298,6 +321,8 @@ export default function OnboardingPage() {
                   required
                 />
               </label>
+                </>
+              )}
               <p className="storefront-preview">
                 Storefront preview:{" "}
                 <strong>dhandhawala.vercel.app/shop/{slug}</strong> - this is the

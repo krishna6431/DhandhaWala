@@ -91,3 +91,47 @@ export async function login(email: string, password: string) {
   saveSession(result.token, result.user);
   return result.user;
 }
+
+export type AuthConfig = {
+  passwordLogin: boolean;
+  googleLogin: boolean;
+  emailOtpLogin: boolean;
+  databasePersistence: boolean;
+};
+
+/** Which login methods the backend actually has configured. */
+export async function fetchAuthConfig(): Promise<AuthConfig> {
+  return apiFetch<AuthConfig>("/api/auth/config");
+}
+
+/** Full-page redirect into Google's consent screen (backend handles the rest). */
+export function googleLoginUrl(): string {
+  return `${API_BASE}/api/auth/oauth/google`;
+}
+
+export async function requestOtp(email: string): Promise<string> {
+  const result = await apiFetch<{ message: string }>("/api/auth/otp/request", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return result.message;
+}
+
+export async function verifyOtp(email: string, code: string) {
+  const result = await apiFetch<{ token: string; user: SessionUser }>(
+    "/api/auth/otp/verify",
+    { method: "POST", body: JSON.stringify({ email, code }) },
+  );
+  saveSession(result.token, result.user);
+  return result.user;
+}
+
+/** Finishes Google signup for a new user once their shop exists. */
+export async function completeGoogleSignup(pendingToken: string, shopSlug: string) {
+  const result = await apiFetch<{ token: string; user: SessionUser }>(
+    "/api/auth/oauth/complete",
+    { method: "POST", body: JSON.stringify({ pendingToken, shopSlug }) },
+  );
+  saveSession(result.token, result.user);
+  return result.user;
+}
