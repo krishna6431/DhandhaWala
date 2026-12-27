@@ -1,27 +1,63 @@
 import Link from "next/link";
+import { ModuleIcon, icons } from "../icons";
 
-const navItems = [
-  { label: "Overview", href: "/dashboard", active: true },
-  { label: "Inventory", href: "/dashboard", active: false },
-  { label: "Billing", href: "/dashboard", active: false },
-  { label: "Orders", href: "/dashboard", active: false },
-  { label: "Customers and udhaar", href: "/dashboard", active: false },
-  { label: "Storefront", href: "/dashboard", active: false },
-  { label: "AI assistant", href: "/dashboard", active: false },
+const navItems: { label: string; href: string; active: boolean; icon: keyof typeof icons }[] = [
+  { label: "Overview", href: "/dashboard", active: true, icon: "overview" },
+  { label: "Inventory", href: "/dashboard", active: false, icon: "inventory" },
+  { label: "Billing", href: "/dashboard", active: false, icon: "billing" },
+  { label: "Orders", href: "/dashboard", active: false, icon: "orders" },
+  { label: "Customers and udhaar", href: "/dashboard", active: false, icon: "udhaar" },
+  { label: "Storefront", href: "/dashboard", active: false, icon: "storefront" },
+  { label: "AI assistant", href: "/dashboard", active: false, icon: "ai" },
 ];
 
-const stats = [
-  { label: "Today's sales", hint: "From POS billing" },
-  { label: "Orders today", hint: "Walk-in, Instagram, WhatsApp" },
-  { label: "Low-stock items", hint: "Needs reorder" },
-  { label: "Udhaar due", hint: "Customer balances" },
+const stats: { label: string; hint: string; icon: keyof typeof icons }[] = [
+  { label: "Today's sales", hint: "From POS billing", icon: "sales" },
+  { label: "Orders today", hint: "Walk-in, Instagram, WhatsApp", icon: "orders" },
+  { label: "Low-stock items", hint: "Needs reorder", icon: "alert" },
+  { label: "Udhaar due", hint: "Customer balances", icon: "udhaar" },
+];
+
+const quickActions: {
+  title: string;
+  text: string;
+  href: string;
+  icon: keyof typeof icons;
+}[] = [
+  {
+    title: "Set up your shop",
+    text: "Name, shop type and UPI ID in two minutes",
+    href: "/onboarding",
+    icon: "storefront",
+  },
+  {
+    title: "Add products",
+    text: "Catalog, prices and stock counts",
+    href: "/dashboard",
+    icon: "inventory",
+  },
+  {
+    title: "New bill",
+    text: "GST invoice with UPI or udhaar",
+    href: "/dashboard",
+    icon: "billing",
+  },
+  {
+    title: "Share storefront",
+    text: "Send your catalog link on WhatsApp",
+    href: "/dashboard",
+    icon: "ai",
+  },
 ];
 
 export default function DashboardPage() {
   return (
     <div className="dashboard">
-      <aside className="sidebar">
+      <aside className="sidebar glass">
         <Link className="brand" href="/">
+          <span className="brand-mark" aria-hidden="true">
+            D
+          </span>
           DhandhaWala
         </Link>
         <p className="shop-name">Your shop</p>
@@ -34,35 +70,74 @@ export default function DashboardPage() {
                   href={item.href}
                   aria-current={item.active ? "page" : undefined}
                 >
+                  <ModuleIcon name={item.icon} />
                   {item.label}
                 </Link>
               </li>
             ))}
           </ul>
         </nav>
+        <div className="sidebar-card">
+          <strong>Grow with AI</strong>
+          <p>Turn product photos into ready-to-post listings and draft customer replies in seconds.</p>
+          <Link href="/onboarding">Set up your shop →</Link>
+        </div>
       </aside>
 
       <section className="dashboard-main">
-        <header className="dashboard-header">
+        <header className="dashboard-header glass">
           <div>
             <p className="eyebrow">Dashboard</p>
-            <h1 className="dashboard-title">Good day, shopkeeper.</h1>
+            <h1 className="dashboard-title">
+              Good day, <span className="gradient-text">shopkeeper.</span>
+            </h1>
+            <p className="dashboard-subtitle">
+              Sales, stock, orders, and udhaar - your whole dukaan at a glance.
+            </p>
           </div>
           <span className="status-pill">Backend: /api/health</span>
         </header>
 
         <div className="stat-grid">
           {stats.map((stat) => (
-            <article className="stat-card" key={stat.label}>
-              <p className="stat-label">{stat.label}</p>
+            <article className="stat-card glass" key={stat.label}>
+              <div className="stat-top">
+                <p className="stat-label">{stat.label}</p>
+                <span className="stat-icon">
+                  <ModuleIcon name={stat.icon} />
+                </span>
+              </div>
               <p className="stat-value">—</p>
               <p className="stat-hint">{stat.hint}</p>
             </article>
           ))}
         </div>
 
-        <article className="panel">
-          <h2>Recent orders</h2>
+        <article className="panel glass">
+          <div className="panel-head">
+            <h2>Quick actions</h2>
+            <span className="live-pill">Start here</span>
+          </div>
+          <div className="quick-actions">
+            {quickActions.map((action) => (
+              <Link className="quick-action" href={action.href} key={action.title}>
+                <span className="row-icon">
+                  <ModuleIcon name={action.icon} />
+                </span>
+                <span>
+                  <strong>{action.title}</strong>
+                  <small>{action.text}</small>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </article>
+
+        <article className="panel glass">
+          <div className="panel-head">
+            <h2>Recent orders</h2>
+            <span className="live-pill">Orders</span>
+          </div>
           <p className="empty-state">
             No orders yet. Orders from your shop, Instagram, and WhatsApp will
             show up here once order capture is built.

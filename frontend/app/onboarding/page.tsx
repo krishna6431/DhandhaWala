@@ -11,6 +11,21 @@ const shopTypes: { value: ShopType; label: string; hint: string }[] = [
   { value: "general", label: "General store", hint: "A bit of everything" },
 ];
 
+const benefits = [
+  {
+    title: "Storefront link in minutes",
+    text: "Share one catalog link on Instagram and WhatsApp and start taking orders.",
+  },
+  {
+    title: "Billing, UPI and udhaar together",
+    text: "GST invoices at the counter, UPI collections, and a digital khata for dues.",
+  },
+  {
+    title: "AI does the boring work",
+    text: "Product listings from photos, receipt reading, and drafted customer replies.",
+  },
+];
+
 function toSlug(name: string) {
   return name
     .toLowerCase()
@@ -45,18 +60,38 @@ export default function OnboardingPage() {
   if (saved) {
     return (
       <main>
-        <section className="hero">
+        <header className="topnav glass">
+          <Link className="brand" href="/">
+            <span className="brand-mark" aria-hidden="true">
+              D
+            </span>
+            DhandhaWala
+          </Link>
+          <nav className="topnav-links" aria-label="Main">
+            <Link href="/dashboard">Dashboard</Link>
+          </nav>
+        </header>
+        <section className="success-card glass">
+          <span className="success-mark" aria-hidden="true">
+            ✓
+          </span>
           <p className="eyebrow">Shop created</p>
-          <h1>{shopName} is ready.</h1>
+          <h1>
+            {shopName} is <span className="gradient-text">ready.</span>
+          </h1>
           <p className="subtext">
-            Your storefront link will be dukaanos.in/{slug}. Next we add login
-            and staff roles, then your first products.
+            Your storefront link will be dhandhawala.vercel.app/shop/{slug}. Next
+            we add login and staff roles, then your first products.
           </p>
-          <p>
+          <div className="cta-row">
             <Link className="cta-link" href="/dashboard">
               Open the dashboard
+              <span aria-hidden="true">→</span>
             </Link>
-          </p>
+            <Link className="secondary-link" href="/">
+              Back to home
+            </Link>
+          </div>
         </section>
       </main>
     );
@@ -64,92 +99,151 @@ export default function OnboardingPage() {
 
   return (
     <main>
-      <section className="hero">
-        <p className="eyebrow">Set up your shop · Step {step} of 2</p>
-        <h1>Two minutes, and your dukaan is online.</h1>
-      </section>
+      <header className="topnav glass">
+        <Link className="brand" href="/">
+          <span className="brand-mark" aria-hidden="true">
+            D
+          </span>
+          DhandhaWala
+        </Link>
+        <nav className="topnav-links" aria-label="Main">
+          <Link href="/dashboard">Dashboard</Link>
+          <Link className="topnav-cta" href="/">
+            Home
+          </Link>
+        </nav>
+      </header>
 
-      <form className="onboarding-form" onSubmit={handleSubmit}>
-        {step === 1 ? (
-          <>
-            <label>
-              Shop name
-              <input
-                value={shopName}
-                onChange={(event) => setShopName(event.target.value)}
-                placeholder="Sharma Kirana Store"
-                required
-              />
-            </label>
-            <label>
-              Your name
-              <input
-                value={ownerName}
-                onChange={(event) => setOwnerName(event.target.value)}
-                placeholder="Owner name"
-                required
-              />
-            </label>
-            <fieldset>
-              <legend>What kind of shop is it?</legend>
-              {shopTypes.map((type) => (
-                <label className="choice" key={type.value}>
-                  <input
-                    type="radio"
-                    name="shopType"
-                    value={type.value}
-                    checked={shopType === type.value}
-                    onChange={() => setShopType(type.value)}
-                  />
-                  <span>
-                    <strong>{type.label}</strong>
-                    <small>{type.hint}</small>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <button
-              className="cta-link"
-              type="button"
-              disabled={!canContinue}
-              onClick={() => setStep(2)}
+      <div className="onboarding-layout">
+        <section className="onboarding-intro">
+          <p className="eyebrow">Set up your shop</p>
+          <h1>
+            Two minutes, and your dukaan is <span className="gradient-text">online.</span>
+          </h1>
+          <p className="subtext">
+            Tell us about your shop and get a storefront link, billing, inventory,
+            and udhaar tracking in one dashboard.
+          </p>
+          <ul className="benefits">
+            {benefits.map((benefit) => (
+              <li key={benefit.title}>
+                <span className="benefit-check" aria-hidden="true">
+                  ✓
+                </span>
+                <span>
+                  <strong>{benefit.title}</strong>
+                  <br />
+                  {benefit.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <form className="onboarding-form glass" onSubmit={handleSubmit}>
+          <div>
+            <p className="form-step-label">Step {step} of 2</p>
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-valuemin={1}
+              aria-valuemax={2}
+              aria-valuenow={step}
+              aria-label="Onboarding progress"
             >
-              Continue
-            </button>
-          </>
-        ) : (
-          <>
-            <label>
-              City
-              <input
-                value={city}
-                onChange={(event) => setCity(event.target.value)}
-                placeholder="Gurugram"
+              <div
+                className="progress-fill"
+                style={{ width: step === 1 ? "50%" : "100%" }}
               />
-            </label>
-            <label>
-              UPI ID for payments (optional)
-              <input
-                value={upiId}
-                onChange={(event) => setUpiId(event.target.value)}
-                placeholder="yourshop@upi"
-              />
-            </label>
-            <p className="empty-state">
-              Storefront preview: <strong>dukaanos.in/{slug}</strong> — this is
-              the link you will share on Instagram and WhatsApp.
-            </p>
-            <div className="form-actions">
-              <button className="secondary-link" type="button" onClick={() => setStep(1)}>
-                Back
-              </button>
-              <button className="cta-link" type="submit">
-                Create my shop
-              </button>
             </div>
-          </>
-        )}
-      </form>
+          </div>
+
+          {step === 1 ? (
+            <>
+              <label>
+                Shop name
+                <input
+                  value={shopName}
+                  onChange={(event) => setShopName(event.target.value)}
+                  placeholder="Sharma Kirana Store"
+                  required
+                />
+              </label>
+              <label>
+                Your name
+                <input
+                  value={ownerName}
+                  onChange={(event) => setOwnerName(event.target.value)}
+                  placeholder="Owner name"
+                  required
+                />
+              </label>
+              <fieldset>
+                <legend>What kind of shop is it?</legend>
+                {shopTypes.map((type) => (
+                  <label className="choice" key={type.value}>
+                    <input
+                      type="radio"
+                      name="shopType"
+                      value={type.value}
+                      checked={shopType === type.value}
+                      onChange={() => setShopType(type.value)}
+                    />
+                    <span>
+                      <strong>{type.label}</strong>
+                      <small>{type.hint}</small>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <div className="form-actions">
+                <button
+                  className="cta-link"
+                  type="button"
+                  disabled={!canContinue}
+                  onClick={() => setStep(2)}
+                >
+                  Continue
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label>
+                City
+                <input
+                  value={city}
+                  onChange={(event) => setCity(event.target.value)}
+                  placeholder="Gurugram"
+                />
+              </label>
+              <label>
+                UPI ID for payments (optional)
+                <input
+                  value={upiId}
+                  onChange={(event) => setUpiId(event.target.value)}
+                  placeholder="yourshop@upi"
+                />
+              </label>
+              <p className="storefront-preview">
+                Storefront preview:{" "}
+                <strong>dhandhawala.vercel.app/shop/{slug}</strong> - this is the
+                link you will share on Instagram and WhatsApp.
+              </p>
+              <div className="form-actions">
+                <button className="secondary-link" type="button" onClick={() => setStep(1)}>
+                  Back
+                </button>
+                <button className="cta-link" type="submit">
+                  Create my shop
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            </>
+          )}
+        </form>
+      </div>
     </main>
   );
 }
