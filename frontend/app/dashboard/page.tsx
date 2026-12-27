@@ -22,7 +22,7 @@ export default function DashboardPage() {
     <div className="dashboard">
       <aside className="sidebar">
         <Link className="brand" href="/">
-          DukaanOS
+          DhandhaWala
         </Link>
         <p className="shop-name">Your shop</p>
         <nav aria-label="Dashboard">

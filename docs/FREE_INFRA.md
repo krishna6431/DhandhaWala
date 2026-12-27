@@ -1,4 +1,4 @@
-# DukaanOS free infrastructure
+# DhandhaWala free infrastructure
 
 Goal: run the whole stack for ₹0 while building and demoing. Free tiers
 sleep or cap usage, so this is for development and demos, not paying

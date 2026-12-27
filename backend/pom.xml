@@ -14,7 +14,7 @@
     <groupId>com.dukaanos</groupId>
     <artifactId>dukaanos-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>DukaanOS Backend</name>
+    <name>DhandhaWala Backend</name>
     <description>SaaS backend for small shopkeepers and Instagram sellers</description>
 
     <properties>

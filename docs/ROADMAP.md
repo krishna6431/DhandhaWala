@@ -1,10 +1,10 @@
-# DukaanOS Roadmap
+# DhandhaWala Roadmap
 
 Built one meaningful commit at a time.
 
 ## Phase 1 - Foundation
 
-- Create DukaanOS monorepo scaffold
+- Create DhandhaWala monorepo scaffold
 - Added backend health endpoint
 - Added frontend dashboard shell
 - Create shop onboarding flow

@@ -13,7 +13,7 @@ export default function Home() {
   return (
     <main>
       <section className="hero">
-        <p className="eyebrow">DukaanOS</p>
+        <p className="eyebrow">DhandhaWala</p>
         <h1>Run your whole shop from one place.</h1>
         <p className="subtext">
           Built for small shopkeepers and Instagram sellers: inventory, billing,
@@ -29,7 +29,7 @@ export default function Home() {
         </p>
       </section>
 
-      <section className="grid" aria-label="DukaanOS modules">
+      <section className="grid" aria-label="DhandhaWala modules">
         {modules.map((module) => (
           <article className="card" key={module}>
             <h2>{module}</h2>
