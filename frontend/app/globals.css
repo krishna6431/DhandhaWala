@@ -273,3 +273,7 @@ h1 {
   color: #9a3412;
   font-weight: 700;
 }
+body{background:radial-gradient(circle at top left,#ffedd5,transparent 35%),linear-gradient(180deg,#fffaf2,#ffffff)}
+.card{transition:transform .2s,box-shadow .2s}.card:hover{transform:translateY(-4px);box-shadow:0 20px 45px rgba(234,88,12,.16)}
+a,button{border-radius:999px}
+@media(max-width:760px){main{width:calc(100% - 28px);padding:42px 0}h1{font-size:42px}.subtext{font-size:17px}}
