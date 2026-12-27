@@ -1,0 +1,18 @@
+# Render free web service for the Spring Boot backend.
+# Free services sleep after ~15 minutes idle and wake on the next request.
+# Do NOT use Render free Postgres (it expires); database lives on Neon.
+services:
+  - type: web
+    name: dukaanos-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USERNAME
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
