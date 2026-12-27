@@ -6,6 +6,14 @@ DukaanOS helps a small business run the whole shop from one place: products and 
 
 AI is built into the workflow: photo-to-product listings, receipt scanning, reorder predictions, customer reply drafts, and plain-English sales insights.
 
+## Live demo
+
+- Frontend (Vercel): https://dukaan-os-ochre.vercel.app/
+- Backend (Render): https://dukaanos-backend-qnjz.onrender.com
+- Health check: https://dukaanos-backend-qnjz.onrender.com/api/health
+
+The backend sleeps when idle on the current hosting tier, so the first request can take about a minute to wake it.
+
 ## Stack
 
 - Backend: Java 25, Spring Boot 4.2.1, PostgreSQL, Redis, Docker
