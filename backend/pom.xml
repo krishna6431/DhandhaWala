@@ -11,8 +11,8 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.dukaanos</groupId>
-    <artifactId>dukaanos-backend</artifactId>
+    <groupId>com.dhandhawala</groupId>
+    <artifactId>dhandhawala-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>DhandhaWala Backend</name>
     <description>SaaS backend for small shopkeepers and Instagram sellers</description>

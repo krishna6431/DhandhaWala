@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:17
-    container_name: dukaanos-postgres
+    container_name: dhandhawala-postgres
     environment:
       POSTGRES_DB: dukaanos
       POSTGRES_USER: dukaanos
@@ -13,7 +13,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: dukaanos-redis
+    container_name: dhandhawala-redis
     ports:
       - "6379:6379"
 
