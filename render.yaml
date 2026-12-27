@@ -3,7 +3,7 @@
 # Do NOT use Render free Postgres (it expires); database lives on Neon.
 services:
   - type: web
-    name: dukaanos-backend
+    name: dhandhawala-backend
     runtime: docker
     plan: free
     dockerfilePath: ./backend/Dockerfile
