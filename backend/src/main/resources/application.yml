@@ -1,6 +1,13 @@
 spring:
   application:
     name: dukaanos-backend
+  # Services are in-memory for now and there are no JPA entities yet, so the
+  # datasource is not required to start. Remove this exclude when the
+  # persistence slice lands and repositories replace the in-memory maps.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dukaanos}
     username: ${DATABASE_USERNAME:dukaanos}
