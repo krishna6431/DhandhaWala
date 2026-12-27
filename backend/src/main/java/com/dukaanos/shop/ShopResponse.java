@@ -21,7 +21,7 @@ public record ShopResponse(
                 shop.type(),
                 shop.city(),
                 shop.slug(),
-                "dukaanos.in/" + shop.slug(),
+                "dhandhawala.in/" + shop.slug(),
                 shop.createdAt());
     }
 }
