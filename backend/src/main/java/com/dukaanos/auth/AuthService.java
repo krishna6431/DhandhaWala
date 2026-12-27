@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -50,6 +51,9 @@ public class AuthService {
     private final SecureRandom secureRandom = new SecureRandom();
     private final Clock clock;
 
+    // Two constructors exist (this one for Spring, one with a Clock for tests),
+    // so Spring needs @Autowired to know which one to use.
+    @Autowired
     public AuthService(PasswordHasher passwordHasher) {
         this(passwordHasher, Clock.systemUTC());
     }

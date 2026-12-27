@@ -1,13 +1,17 @@
 package com.dukaanos;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-
+/**
+ * Loads the full Spring context. This catches wiring mistakes that unit
+ * tests miss, such as a service with two constructors where Spring does
+ * not know which one to use.
+ */
+@SpringBootTest
 class DukaanOsApplicationTests {
 
     @Test
-    void applicationClassExists() {
-        assertNotNull(DukaanOsApplication.class);
+    void contextLoads() {
     }
 }
