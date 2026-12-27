@@ -1,5 +1,6 @@
 package com.dhandhawala.auth;
 
+import com.dhandhawala.shop.ShopNotFoundException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -73,6 +74,11 @@ public class AuthController {
     @ExceptionHandler(AuthService.DuplicateEmailException.class)
     public ResponseEntity<String> handleDuplicateEmail(AuthService.DuplicateEmailException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(exception.getMessage());
+    }
+
+    @ExceptionHandler(ShopNotFoundException.class)
+    public ResponseEntity<String> handleShopNotFound(ShopNotFoundException exception) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(exception.getMessage());
     }
 
     @ExceptionHandler(AuthService.InvalidCredentialsException.class)

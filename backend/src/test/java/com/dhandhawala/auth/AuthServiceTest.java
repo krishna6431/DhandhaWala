@@ -5,11 +5,25 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dhandhawala.shop.CreateShopRequest;
+import com.dhandhawala.shop.ShopNotFoundException;
+import com.dhandhawala.shop.ShopService;
+import com.dhandhawala.shop.ShopType;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class AuthServiceTest {
 
-    private final AuthService authService = new AuthService(new PasswordHasher());
+    private final ShopService shopService = new ShopService();
+    private final AuthService authService = new AuthService(new PasswordHasher(), shopService);
+
+    @BeforeEach
+    void createShops() {
+        shopService.createShop(new CreateShopRequest(
+                "Sharma Kirana", "Sharma", ShopType.KIRANA, "Gurugram", null));
+        shopService.createShop(new CreateShopRequest(
+                "Other Shop", "Other", ShopType.GENERAL, "Delhi", null));
+    }
 
     @Test
     void registerThenLoginReturnsWorkingSession() {
@@ -39,6 +53,12 @@ class AuthServiceTest {
 
         assertThrows(AuthService.DuplicateEmailException.class,
                 () -> authService.register("OWNER@shop.in", "another password", "other-shop", StaffRole.STAFF));
+    }
+
+    @Test
+    void registerForUnknownShopIsRejected() {
+        assertThrows(ShopNotFoundException.class,
+                () -> authService.register("owner@shop.in", "correct horse", "no-such-shop", StaffRole.OWNER));
     }
 
     @Test

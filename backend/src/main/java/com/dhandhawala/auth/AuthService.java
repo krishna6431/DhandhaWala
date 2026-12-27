@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import com.dhandhawala.shop.ShopNotFoundException;
+import com.dhandhawala.shop.ShopService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -48,22 +50,29 @@ public class AuthService {
     private final Map<String, UserAccount> usersByEmail = new ConcurrentHashMap<>();
     private final Map<String, Session> sessionsByToken = new ConcurrentHashMap<>();
     private final PasswordHasher passwordHasher;
+    private final ShopService shopService;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Clock clock;
 
     // Two constructors exist (this one for Spring, one with a Clock for tests),
     // so Spring needs @Autowired to know which one to use.
     @Autowired
-    public AuthService(PasswordHasher passwordHasher) {
-        this(passwordHasher, Clock.systemUTC());
+    public AuthService(PasswordHasher passwordHasher, ShopService shopService) {
+        this(passwordHasher, shopService, Clock.systemUTC());
     }
 
-    AuthService(PasswordHasher passwordHasher, Clock clock) {
+    AuthService(PasswordHasher passwordHasher, ShopService shopService, Clock clock) {
         this.passwordHasher = passwordHasher;
+        this.shopService = shopService;
         this.clock = clock;
     }
 
     public UserAccount register(String email, String password, String shopSlug, StaffRole role) {
+        // An account must belong to a real shop; otherwise login succeeds
+        // for a shop that can never be opened.
+        if (shopService.findBySlug(shopSlug).isEmpty()) {
+            throw new ShopNotFoundException(shopSlug);
+        }
         String normalized = normalize(email);
         UserAccount account = new UserAccount(UUID.randomUUID(), normalized,
                 passwordHasher.hash(password), shopSlug, role);
