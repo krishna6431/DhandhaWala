@@ -9,8 +9,8 @@ AI is built into the workflow: photo-to-product listings, receipt scanning, reor
 ## Live demo
 
 - Frontend (Vercel): https://dhandhawala.vercel.app/
-- Backend (Render): https://dukaanos-backend-qnjz.onrender.com
-- Health check: https://dukaanos-backend-qnjz.onrender.com/api/health
+- Backend (Render): https://dhandhawala-backend.onrender.com
+- Health check: https://dhandhawala-backend.onrender.com/api/health
 
 The backend sleeps when idle on the current hosting tier, so the first request can take about a minute to wake it.
 
