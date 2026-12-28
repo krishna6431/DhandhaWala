@@ -16,7 +16,8 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void unknownRouteIs404Not500() {
-        var response = handler.notFound(new NoResourceFoundException(HttpMethod.GET, "/api/orders"));
+        var response = handler.notFound(
+                new NoResourceFoundException(HttpMethod.GET, "/api/orders", "api/orders"));
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
     }
 
