@@ -62,6 +62,46 @@ class AuthServiceTest {
     }
 
     @Test
+    void secondPublicRegistrationForSameShopIsClosed() {
+        authService.register("owner@shop.in", "correct horse", "sharma-kirana", StaffRole.OWNER);
+
+        // Knowing the slug must not let a stranger become its owner.
+        assertThrows(AuthService.RegistrationClosedException.class,
+                () -> authService.register("attacker@evil.in", "correct horse",
+                        "sharma-kirana", StaffRole.OWNER));
+        assertThrows(AuthService.RegistrationClosedException.class,
+                () -> authService.registerExternal("attacker@evil.in",
+                        "sharma-kirana", StaffRole.OWNER, "GOOGLE", "sub-1"));
+    }
+
+    @Test
+    void firstAccountMustBeOwnerAndOwnerCanAddStaff() {
+        assertThrows(IllegalArgumentException.class,
+                () -> authService.register("staff@shop.in", "correct horse",
+                        "sharma-kirana", StaffRole.STAFF));
+
+        authService.register("owner@shop.in", "correct horse", "sharma-kirana", StaffRole.OWNER);
+        AuthService.UserAccount staff = authService.createStaff(
+                "staff@shop.in", "correct horse", "sharma-kirana", StaffRole.STAFF);
+        assertEquals(StaffRole.STAFF, staff.role());
+        assertTrue(authService.login("staff@shop.in", "correct horse").token() != null);
+        assertThrows(IllegalArgumentException.class,
+                () -> authService.createStaff("boss@shop.in", "correct horse",
+                        "sharma-kirana", StaffRole.OWNER));
+    }
+
+    @Test
+    void logoutRevokesTheSessionToken() {
+        authService.register("owner@shop.in", "correct horse", "sharma-kirana", StaffRole.OWNER);
+        AuthService.Session session = authService.login("owner@shop.in", "correct horse");
+        assertTrue(authService.authenticate(session.token()).isPresent());
+
+        authService.logout(session.token());
+
+        assertTrue(authService.authenticate(session.token()).isEmpty());
+    }
+
+    @Test
     void unknownTokenDoesNotAuthenticate() {
         assertTrue(authService.authenticate("not-a-real-token").isEmpty());
         assertTrue(authService.authenticate(null).isEmpty());

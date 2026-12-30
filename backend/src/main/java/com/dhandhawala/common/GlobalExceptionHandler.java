@@ -1,5 +1,7 @@
 package com.dhandhawala.common;
 
+import com.dhandhawala.auth.AccessDeniedException;
+import com.dhandhawala.auth.AuthenticationRequiredException;
 import java.time.Instant;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -46,6 +48,17 @@ public class GlobalExceptionHandler {
     ResponseEntity<Map<String, Object>> methodNotSupported(
             HttpRequestMethodNotSupportedException ex) {
         return body(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed for this route");
+    }
+
+    @ExceptionHandler(AuthenticationRequiredException.class)
+    ResponseEntity<Map<String, Object>> authenticationRequired(
+            AuthenticationRequiredException ex) {
+        return body(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<Map<String, Object>> accessDenied(AccessDeniedException ex) {
+        return body(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

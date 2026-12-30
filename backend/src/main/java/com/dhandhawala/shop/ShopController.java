@@ -11,6 +11,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Shop creation and the public shop profile. These two stay public on
+ * purpose: onboarding creates the shop before any account exists, and
+ * the profile is the storefront card (name, city, slug - never the UPI
+ * id or anything private). Everything inside a shop - products,
+ * bills, orders, customers - requires a session token and permission.
+ */
 @RestController
 @RequestMapping("/api/shops")
 public class ShopController {

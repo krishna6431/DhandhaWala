@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ApiError, apiFetch, completeGoogleSignup, login, saveShop } from "../lib/api";
+import { ApiError, apiFetch, completeSignup, login, saveShop } from "../lib/api";
 
 type ShopType = "kirana" | "instagram" | "general";
 
@@ -53,8 +53,8 @@ export default function OnboardingPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  // Set when arriving from "Continue with Google" as a brand-new user:
-  // Google already proved the email, so no email/password fields needed.
+  // Set when arriving as a brand-new user from Google or an email
+  // code: the email is already proved, so no email/password needed.
   const [pendingToken, setPendingToken] = useState("");
 
   useEffect(() => {
@@ -88,7 +88,7 @@ export default function OnboardingPage() {
       });
       saveShop(shop);
       if (pendingToken) {
-        await completeGoogleSignup(pendingToken, shop.slug);
+        await completeSignup(pendingToken, shop.slug);
         setSaved(true);
         return;
       }
@@ -294,7 +294,7 @@ export default function OnboardingPage() {
               </label>
               {pendingToken ? (
                 <p className="form-note">
-                  You are signed in with Google - just finish your shop details.
+                  Your email is verified - just finish your shop details.
                 </p>
               ) : (
                 <>

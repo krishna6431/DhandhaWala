@@ -1,5 +1,7 @@
 package com.dhandhawala.product;
 
+import com.dhandhawala.auth.Permission;
+import com.dhandhawala.auth.RequirePermission;
 import com.dhandhawala.shop.ShopNotFoundException;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -25,6 +27,7 @@ public class ProductController {
         this.productService = productService;
     }
 
+    @RequirePermission(Permission.MANAGE_PRODUCTS)
     @PostMapping
     public ResponseEntity<ProductResponse> createProduct(
             @PathVariable String slug, @Valid @RequestBody CreateProductRequest request) {
@@ -32,6 +35,7 @@ public class ProductController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ProductResponse.from(product));
     }
 
+    @RequirePermission(Permission.VIEW_PRODUCTS)
     @GetMapping
     public List<ProductResponse> listProducts(@PathVariable String slug) {
         return productService.listProducts(slug).stream()
@@ -39,6 +43,7 @@ public class ProductController {
                 .toList();
     }
 
+    @RequirePermission(Permission.MANAGE_PRODUCTS)
     @PatchMapping("/{sku}/stock")
     public ProductResponse adjustStock(
             @PathVariable String slug,
@@ -47,6 +52,7 @@ public class ProductController {
         return ProductResponse.from(productService.adjustStock(slug, sku, request.delta()));
     }
 
+    @RequirePermission(Permission.VIEW_PRODUCTS)
     @GetMapping("/low-stock")
     public List<ProductResponse> listLowStockProducts(
             @PathVariable String slug,

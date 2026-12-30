@@ -75,7 +75,14 @@ function LoginForm() {
     setError("");
     setBusy(true);
     try {
-      await verifyOtp(email.trim(), otpCode.trim());
+      const result = await verifyOtp(email.trim(), otpCode.trim());
+      if ("pendingToken" in result) {
+        // New email: code proved ownership, now create the shop.
+        router.push(
+          `/onboarding#pendingToken=${encodeURIComponent(result.pendingToken)}`,
+        );
+        return;
+      }
       router.push("/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "That code did not work. Try again.");

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   apiFetch,
   clearSession,
+  logout,
   fetchOrders,
   formatPaise,
   getSavedShop,
@@ -109,8 +110,8 @@ export default function DashboardPage() {
   const shop = getSavedShop();
   const shopLabel = shop?.name ?? user?.shopSlug ?? "Your shop";
 
-  function handleLogout() {
-    clearSession();
+  async function handleLogout() {
+    await logout();
     router.replace("/login");
   }
 

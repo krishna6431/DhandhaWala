@@ -1,5 +1,7 @@
 package com.dhandhawala.billing;
 
+import com.dhandhawala.auth.Permission;
+import com.dhandhawala.auth.RequirePermission;
 import com.dhandhawala.product.InsufficientStockException;
 import com.dhandhawala.product.ProductNotFoundException;
 import com.dhandhawala.shop.ShopNotFoundException;
@@ -25,12 +27,14 @@ public class BillController {
         this.billService = billService;
     }
 
+    @RequirePermission(Permission.CREATE_BILL)
     @PostMapping
     public ResponseEntity<Bill> createBill(
             @PathVariable String slug, @Valid @RequestBody CreateBillRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(billService.createBill(slug, request));
     }
 
+    @RequirePermission(Permission.VIEW_REPORTS)
     @GetMapping
     public List<Bill> listBills(@PathVariable String slug) {
         return billService.listBills(slug);

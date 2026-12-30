@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
@@ -27,10 +28,15 @@ import org.springframework.stereotype.Service;
  * Real codes only: a 6-digit code is generated, hashed, stored with a
  * 10-minute expiry and a 5-attempt cap, and emailed through the SMTP
  * account Krishna configures (SMTP_HOST/USERNAME/PASSWORD, MAIL_FROM).
- * Until SMTP is configured the feature reports itself disabled instead
- * of pretending a code was sent. Requesting a code always answers the
- * same way whether or not the email is registered, so the endpoint
- * cannot be used to probe accounts.
+ * Until every SMTP setting exists the feature reports itself disabled
+ * instead of pretending a code was sent.
+ *
+ * A code proves ownership of the email, so it works for signup too:
+ * an existing account gets a session, a new email gets a pending
+ * signup token (see {@link PendingSignupService}) and finishes by
+ * creating its shop, exactly like a new Google user. Requesting a
+ * code answers the same way either way, so nothing reveals whether
+ * the email already has an account.
  */
 @Service
 public class OtpService {
@@ -45,6 +51,21 @@ public class OtpService {
         }
     }
 
+    /** SMTP is configured but the mail could not be handed over. */
+    public static class OtpDeliveryException extends RuntimeException {
+        public OtpDeliveryException() {
+            super("Could not send the code right now. Try again in a minute.");
+        }
+    }
+
+    /**
+     * Outcome of a correct code: exactly one of a session (existing
+     * account) or a pending signup token (new email, shop not created
+     * yet) is set.
+     */
+    public record VerificationResult(AuthService.Session session, String pendingToken) {
+    }
+
     public static class InvalidOtpException extends RuntimeException {
         public InvalidOtpException() {
             super("That code is wrong or has expired. Request a new one.");
@@ -55,9 +76,12 @@ public class OtpService {
     }
 
     private final AuthService authService;
+    private final PendingSignupService pendingSignupService;
     private final JavaMailSender mailSender;
     private final OtpCodeRepository otpRepository;
     private final String smtpHost;
+    private final String smtpUsername;
+    private final String smtpPassword;
     private final String mailFrom;
     private final Map<String, StoredCode> codesByEmail = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
@@ -65,40 +89,58 @@ public class OtpService {
 
     @Autowired
     public OtpService(AuthService authService,
+                      PendingSignupService pendingSignupService,
                       ObjectProvider<JavaMailSender> mailSender,
                       ObjectProvider<OtpCodeRepository> otpRepository,
                       @Value("${SMTP_HOST:}") String smtpHost,
+                      @Value("${SMTP_USERNAME:}") String smtpUsername,
+                      @Value("${SMTP_PASSWORD:}") String smtpPassword,
                       @Value("${MAIL_FROM:}") String mailFrom) {
-        this(authService, mailSender.getIfAvailable(), otpRepository.getIfAvailable(),
-                smtpHost, mailFrom, Clock.systemUTC());
+        this(authService, pendingSignupService, mailSender.getIfAvailable(),
+                otpRepository.getIfAvailable(), smtpHost, smtpUsername, smtpPassword,
+                mailFrom, Clock.systemUTC());
     }
 
-    OtpService(AuthService authService, JavaMailSender mailSender,
-               OtpCodeRepository otpRepository, String smtpHost, String mailFrom, Clock clock) {
+    OtpService(AuthService authService, PendingSignupService pendingSignupService,
+               JavaMailSender mailSender, OtpCodeRepository otpRepository,
+               String smtpHost, String smtpUsername, String smtpPassword,
+               String mailFrom, Clock clock) {
         this.authService = authService;
+        this.pendingSignupService = pendingSignupService;
         this.mailSender = mailSender;
         this.otpRepository = otpRepository;
         this.smtpHost = smtpHost;
+        this.smtpUsername = smtpUsername;
+        this.smtpPassword = smtpPassword;
         this.mailFrom = mailFrom;
         this.clock = clock;
     }
 
+    /**
+     * Enabled only when the whole SMTP set exists. A host without
+     * credentials would report OTP as on and then fail every send,
+     * which is worse than honestly reporting it off.
+     */
     public boolean isEnabled() {
-        return mailSender != null && smtpHost != null && !smtpHost.isBlank();
+        return mailSender != null
+                && isSet(smtpHost) && isSet(smtpUsername)
+                && isSet(smtpPassword) && isSet(mailFrom);
+    }
+
+    private static boolean isSet(String value) {
+        return value != null && !value.isBlank();
     }
 
     /**
-     * Sends a code if the email belongs to an account. The caller returns
-     * the same response either way (no account probing).
+     * Sends a code to the email whether or not it has an account yet:
+     * login for existing users, signup proof for new ones. The caller
+     * returns the same response either way (no account probing).
      */
     public void requestCode(String email) {
         if (!isEnabled()) {
             throw new OtpNotConfiguredException();
         }
         String normalized = AuthService.normalize(email);
-        if (authService.findByEmail(normalized).isEmpty()) {
-            return;
-        }
         Instant now = clock.instant();
         Optional<Instant> lastSent = lastCreatedAt(normalized);
         if (lastSent.isPresent() && now.isBefore(lastSent.get().plus(RESEND_COOLDOWN))) {
@@ -114,11 +156,22 @@ public class OtpService {
         message.setSubject("Your DhandhaWala login code");
         message.setText("Your DhandhaWala code is " + code
                 + ". It expires in 10 minutes. If you did not request it, ignore this email.");
-        mailSender.send(message);
+        try {
+            mailSender.send(message);
+        } catch (MailException failure) {
+            // Do not leave a live code behind for a mail that never
+            // arrived, and tell the user plainly instead of a 500.
+            clear(normalized);
+            throw new OtpDeliveryException();
+        }
     }
 
-    /** Verifies a code and, on success, marks the email verified and logs in. */
-    public AuthService.Session verifyCode(String email, String code) {
+    /**
+     * Verifies a code. Existing account: email marked verified and a
+     * session issued. New email: a pending signup token, so onboarding
+     * can create the shop first and then finish the account.
+     */
+    public VerificationResult verifyCode(String email, String code) {
         String normalized = AuthService.normalize(email);
         StoredCode stored = load(normalized).orElseThrow(InvalidOtpException::new);
         if (clock.instant().isAfter(stored.expiresAt()) || stored.attempts() >= MAX_ATTEMPTS) {
@@ -133,11 +186,15 @@ public class OtpService {
             throw new InvalidOtpException();
         }
         clear(normalized);
-        AuthService.UserAccount user = authService.findByEmail(normalized)
-                .orElseThrow(InvalidOtpException::new);
+        Optional<AuthService.UserAccount> existing = authService.findByEmail(normalized);
+        if (existing.isEmpty()) {
+            return new VerificationResult(null,
+                    pendingSignupService.issue(normalized, "EMAIL_OTP", null));
+        }
         authService.markEmailVerified(normalized);
-        return authService.createSession(
-                authService.findByEmail(normalized).orElse(user));
+        AuthService.UserAccount user =
+                authService.findByEmail(normalized).orElse(existing.get());
+        return new VerificationResult(authService.createSession(user), null);
     }
 
     private Optional<Instant> lastCreatedAt(String email) {

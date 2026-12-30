@@ -82,8 +82,9 @@ class OtpServiceTest {
         authService = new AuthService(new PasswordHasher(), shopService);
         authService.register("owner@example.com", "correct horse", "sharma-kirana", StaffRole.OWNER);
         mailSender = new CapturingMailSender();
-        otpService = new OtpService(authService, mailSender, null,
-                "smtp.example.com", "no-reply@example.com",
+        otpService = new OtpService(authService, new PendingSignupService(authService),
+                mailSender, null, "smtp.example.com", "sender@example.com",
+                "app-password", "no-reply@example.com",
                 Clock.fixed(Instant.parse("2026-12-28T00:00:00Z"), ZoneOffset.UTC));
     }
 
@@ -99,10 +100,11 @@ class OtpServiceTest {
         assertFalse(authService.findByEmail("owner@example.com").orElseThrow().emailVerified());
         otpService.requestCode("owner@example.com");
         assertEquals(1, mailSender.sent.size());
-        AuthService.Session session = otpService.verifyCode("owner@example.com", sentCode());
-        assertEquals("owner@example.com", session.user().email());
-        assertTrue(session.user().emailVerified());
-        assertTrue(authService.authenticate(session.token()).isPresent());
+        OtpService.VerificationResult result =
+                otpService.verifyCode("owner@example.com", sentCode());
+        assertEquals("owner@example.com", result.session().user().email());
+        assertTrue(result.session().user().emailVerified());
+        assertTrue(authService.authenticate(result.session().token()).isPresent());
     }
 
     @Test
@@ -118,17 +120,38 @@ class OtpServiceTest {
     }
 
     @Test
-    void unknownEmailGetsNoMailAndNoError() {
-        otpService.requestCode("nobody@example.com");
-        assertEquals(0, mailSender.sent.size());
+    void newEmailCodeBecomesPendingSignupThenOwner() {
+        // OTP is a signup proof too, not only a login for existing users.
+        otpService.requestCode("new-owner@example.com");
+        assertEquals(1, mailSender.sent.size());
+        OtpService.VerificationResult result =
+                otpService.verifyCode("new-owner@example.com", sentCode());
+        assertTrue(result.session() == null);
+        assertTrue(result.pendingToken() != null);
+
+        // The pending token was issued by the service inside otpService;
+        // completing it needs that same instance, covered end to end in
+        // PendingSignupServiceTest. Here the token shape is the contract.
+        assertFalse(result.pendingToken().isBlank());
     }
 
     @Test
     void disabledWithoutSmtp() {
-        OtpService disabled = new OtpService(authService, null, null, "", "",
+        OtpService disabled = new OtpService(authService,
+                new PendingSignupService(authService), null, null, "", "", "", "",
                 Clock.systemUTC());
         assertFalse(disabled.isEnabled());
         assertThrows(OtpService.OtpNotConfiguredException.class,
                 () -> disabled.requestCode("owner@example.com"));
+    }
+
+    @Test
+    void disabledWhenSmtpCredentialsAreMissing() {
+        // Host alone must not report OTP as on: every send would fail.
+        OtpService halfConfigured = new OtpService(authService,
+                new PendingSignupService(authService), mailSender, null,
+                "smtp.example.com", "", "", "no-reply@example.com",
+                Clock.systemUTC());
+        assertFalse(halfConfigured.isEnabled());
     }
 }

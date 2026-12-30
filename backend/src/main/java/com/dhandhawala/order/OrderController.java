@@ -1,5 +1,7 @@
 package com.dhandhawala.order;
 
+import com.dhandhawala.auth.Permission;
+import com.dhandhawala.auth.RequirePermission;
 import com.dhandhawala.product.InsufficientStockException;
 import com.dhandhawala.product.ProductNotFoundException;
 import com.dhandhawala.shop.ShopNotFoundException;
@@ -27,6 +29,7 @@ public class OrderController {
         this.orderService = orderService;
     }
 
+    @RequirePermission(Permission.MANAGE_ORDERS)
     @PostMapping
     public ResponseEntity<Order> createOrder(
             @PathVariable String slug, @Valid @RequestBody CreateOrderRequest request) {
@@ -34,16 +37,19 @@ public class OrderController {
                 .body(orderService.createOrder(slug, request));
     }
 
+    @RequirePermission(Permission.VIEW_ORDERS)
     @GetMapping
     public List<Order> listOrders(@PathVariable String slug) {
         return orderService.listOrders(slug);
     }
 
+    @RequirePermission(Permission.VIEW_ORDERS)
     @GetMapping("/{orderId}")
     public Order getOrder(@PathVariable String slug, @PathVariable UUID orderId) {
         return orderService.getOrder(slug, orderId);
     }
 
+    @RequirePermission(Permission.MANAGE_ORDERS)
     @PatchMapping("/{orderId}/status")
     public Order updateStatus(
             @PathVariable String slug,

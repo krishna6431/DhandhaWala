@@ -59,10 +59,17 @@ export class ApiError extends Error {
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
+  // Shop endpoints require the session token; attach it here once so
+  // every call is authenticated instead of each page remembering.
+  const token = getToken();
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers ?? {}),
+      },
     });
   } catch {
     throw new ApiError(0, "Cannot reach the server. It may be waking up - wait a few seconds and try again.");
@@ -117,19 +124,51 @@ export async function requestOtp(email: string): Promise<string> {
   return result.message;
 }
 
-export async function verifyOtp(email: string, code: string) {
-  const result = await apiFetch<{ token: string; user: SessionUser }>(
-    "/api/auth/otp/verify",
-    { method: "POST", body: JSON.stringify({ email, code }) },
-  );
+/**
+ * Verifies an email code. Existing account: session saved, user
+ * returned. New email: a pendingToken comes back instead, and
+ * onboarding creates the shop before finishing the account - the
+ * same hand-off a new Google user gets.
+ */
+export async function verifyOtp(
+  email: string,
+  code: string,
+): Promise<{ user: SessionUser } | { pendingToken: string }> {
+  const result = await apiFetch<{
+    token: string | null;
+    user: SessionUser | null;
+    pendingToken: string | null;
+  }>("/api/auth/otp/verify", {
+    method: "POST",
+    body: JSON.stringify({ email, code }),
+  });
+  if (result.pendingToken) {
+    return { pendingToken: result.pendingToken };
+  }
+  if (!result.token || !result.user) {
+    throw new ApiError(401, "That code did not work. Try again.");
+  }
   saveSession(result.token, result.user);
-  return result.user;
+  return { user: result.user };
 }
 
-/** Finishes Google signup for a new user once their shop exists. */
-export async function completeGoogleSignup(pendingToken: string, shopSlug: string) {
+/** Revokes the session on the server, then clears it locally. */
+export async function logout() {
+  try {
+    await apiFetch("/api/auth/logout", { method: "POST" });
+  } catch {
+    // Local logout must still happen if the server is unreachable.
+  }
+  clearSession();
+}
+
+/**
+ * Finishes signup for a verified email (Google or email code) once
+ * the shop exists; saves the session the backend returns.
+ */
+export async function completeSignup(pendingToken: string, shopSlug: string) {
   const result = await apiFetch<{ token: string; user: SessionUser }>(
-    "/api/auth/oauth/complete",
+    "/api/auth/signup/complete",
     { method: "POST", body: JSON.stringify({ pendingToken, shopSlug }) },
   );
   saveSession(result.token, result.user);

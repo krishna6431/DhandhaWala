@@ -54,6 +54,19 @@ public class AuthService {
         }
     }
 
+    /**
+     * Public registration is only for the first account of a brand-new
+     * shop. Without this guard anyone who knew a shop slug could
+     * register themselves as its OWNER; after the owner exists, new
+     * accounts are created by the owner through the staff endpoint.
+     */
+    public static class RegistrationClosedException extends RuntimeException {
+        public RegistrationClosedException() {
+            super("This shop already has an account. "
+                    + "Ask the owner to add you as staff, or log in.");
+        }
+    }
+
     public static class InvalidCredentialsException extends RuntimeException {
         public InvalidCredentialsException() {
             super("Invalid email or password");
@@ -95,10 +108,33 @@ public class AuthService {
         this.sessionRepository = sessionRepository;
     }
 
+    /** First account of a new shop; the caller must be its owner. */
     public UserAccount register(String email, String password, String shopSlug, StaffRole role) {
         requireShop(shopSlug);
-        String normalized = normalize(email);
-        UserAccount account = new UserAccount(UUID.randomUUID(), normalized,
+        requireFirstAccount(email, shopSlug, role);
+        UserAccount account = new UserAccount(UUID.randomUUID(), normalize(email),
+                passwordHasher.hash(password), shopSlug, role, false, "PASSWORD", null);
+        saveNewUser(account);
+        return account;
+    }
+
+    /**
+     * Adds a manager or staff account to an existing shop. Only an
+     * authenticated owner reaches this (MANAGE_STAFF), and the shop
+     * comes from their token, never from the request body, so an owner
+     * cannot create accounts inside somebody else's shop.
+     */
+    public UserAccount createStaff(String email, String password, String shopSlug,
+                                   StaffRole role) {
+        requireShop(shopSlug);
+        if (role == StaffRole.OWNER) {
+            throw new IllegalArgumentException(
+                    "Staff accounts cannot be owners; transfer ownership instead");
+        }
+        if (findByEmail(email).isPresent()) {
+            throw new DuplicateEmailException();
+        }
+        UserAccount account = new UserAccount(UUID.randomUUID(), normalize(email),
                 passwordHasher.hash(password), shopSlug, role, false, "PASSWORD", null);
         saveNewUser(account);
         return account;
@@ -112,6 +148,7 @@ public class AuthService {
     public UserAccount registerExternal(String email, String shopSlug, StaffRole role,
                                         String authProvider, String googleSub) {
         requireShop(shopSlug);
+        requireFirstAccount(email, shopSlug, role);
         UserAccount account = new UserAccount(UUID.randomUUID(), normalize(email), null,
                 shopSlug, role, true, authProvider, googleSub);
         saveNewUser(account);
@@ -167,6 +204,19 @@ public class AuthService {
         }
         // Re-read the account so emailVerified/googleSub updates show up.
         return findByEmail(session.user().email());
+    }
+
+    /** Revokes a session token server-side, so logout is real. */
+    public void logout(String token) {
+        if (token == null || token.isBlank()) {
+            return;
+        }
+        String tokenHash = hashToken(token);
+        if (sessionRepository != null) {
+            sessionRepository.deleteById(tokenHash);
+        } else {
+            sessionsByTokenHash.remove(tokenHash);
+        }
     }
 
     public Optional<UserAccount> findByEmail(String email) {
@@ -227,6 +277,27 @@ public class AuthService {
         } else if (usersByEmail.putIfAbsent(account.email(), account) != null) {
             throw new DuplicateEmailException();
         }
+    }
+
+    private void requireFirstAccount(String email, String shopSlug, StaffRole role) {
+        if (findByEmail(email).isPresent()) {
+            throw new DuplicateEmailException();
+        }
+        if (hasUsersForShop(shopSlug)) {
+            throw new RegistrationClosedException();
+        }
+        if (role != StaffRole.OWNER) {
+            throw new IllegalArgumentException(
+                    "The first account for a shop must be the owner");
+        }
+    }
+
+    private boolean hasUsersForShop(String shopSlug) {
+        if (userRepository != null) {
+            return userRepository.existsByShopSlug(shopSlug);
+        }
+        return usersByEmail.values().stream()
+                .anyMatch(user -> user.shopSlug().equals(shopSlug));
     }
 
     private void requireShop(String shopSlug) {

@@ -1,5 +1,7 @@
 package com.dhandhawala.customer;
 
+import com.dhandhawala.auth.Permission;
+import com.dhandhawala.auth.RequirePermission;
 import com.dhandhawala.shop.ShopNotFoundException;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -25,6 +27,7 @@ public class CustomerController {
         this.customerService = customerService;
     }
 
+    @RequirePermission(Permission.MANAGE_CUSTOMERS)
     @PostMapping
     public ResponseEntity<Customer> createCustomer(
             @PathVariable String slug, @Valid @RequestBody CreateCustomerRequest request) {
@@ -32,6 +35,7 @@ public class CustomerController {
                 .body(customerService.createCustomer(slug, request));
     }
 
+    @RequirePermission(Permission.VIEW_CUSTOMERS)
     @GetMapping
     public List<Customer> listCustomers(
             @PathVariable String slug,
@@ -39,17 +43,20 @@ public class CustomerController {
         return customerService.listCustomers(slug, onlyWithDues);
     }
 
+    @RequirePermission(Permission.VIEW_CUSTOMERS)
     @GetMapping("/{customerId}")
     public Customer getCustomer(@PathVariable String slug, @PathVariable UUID customerId) {
         return customerService.getCustomer(slug, customerId);
     }
 
+    @RequirePermission(Permission.VIEW_CUSTOMERS)
     @GetMapping("/{customerId}/dues")
     public List<CustomerDueEntry> listDueEntries(
             @PathVariable String slug, @PathVariable UUID customerId) {
         return customerService.listDueEntries(slug, customerId);
     }
 
+    @RequirePermission(Permission.MANAGE_CUSTOMERS)
     @PostMapping("/{customerId}/dues")
     public ResponseEntity<CustomerDueEntry> addDue(
             @PathVariable String slug,
@@ -59,6 +66,7 @@ public class CustomerController {
                 .body(customerService.addDue(slug, customerId, request));
     }
 
+    @RequirePermission(Permission.MANAGE_CUSTOMERS)
     @PostMapping("/{customerId}/payments")
     public ResponseEntity<CustomerDueEntry> recordPayment(
             @PathVariable String slug,

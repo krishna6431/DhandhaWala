@@ -2,6 +2,7 @@ package com.dhandhawala.auth;
 
 import com.dhandhawala.shop.ShopNotFoundException;
 import com.dhandhawala.shop.ShopService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -52,7 +53,14 @@ public class AuthController {
             @NotBlank @Pattern(regexp = "\\d{6}", message = "Code must be 6 digits") String code) {
     }
 
-    public record OAuthCompleteRequest(@NotBlank String pendingToken, @NotBlank String shopSlug) {
+    /** Exchanges a pending signup token (Google or email OTP) + new shop. */
+    public record SignupCompleteRequest(@NotBlank String pendingToken, @NotBlank String shopSlug) {
+    }
+
+    public record CreateStaffRequest(
+            @Email @NotBlank String email,
+            @NotBlank @Size(min = 8, message = "Password must be at least 8 characters") String password,
+            @NotNull StaffRole role) {
     }
 
     public record UserResponse(UUID id, String email, String shopSlug, StaffRole role,
@@ -78,16 +86,36 @@ public class AuthController {
     public record MessageResponse(String message) {
     }
 
+    /**
+     * OTP verify outcome: token+user for an existing account, or a
+     * pendingToken for a new email that still has to create its shop.
+     */
+    public record OtpVerifyResponse(String token, Instant expiresAt, UserResponse user,
+                                    String pendingToken) {
+        static OtpVerifyResponse from(OtpService.VerificationResult result) {
+            if (result.session() == null) {
+                return new OtpVerifyResponse(null, null, null, result.pendingToken());
+            }
+            AuthService.Session session = result.session();
+            return new OtpVerifyResponse(session.token(), session.expiresAt(),
+                    UserResponse.from(session.user()), null);
+        }
+    }
+
     private final AuthService authService;
     private final OtpService otpService;
     private final GoogleOAuthService googleOAuthService;
+    private final PendingSignupService pendingSignupService;
     private final ShopService shopService;
 
     public AuthController(AuthService authService, OtpService otpService,
-                          GoogleOAuthService googleOAuthService, ShopService shopService) {
+                          GoogleOAuthService googleOAuthService,
+                          PendingSignupService pendingSignupService,
+                          ShopService shopService) {
         this.authService = authService;
         this.otpService = otpService;
         this.googleOAuthService = googleOAuthService;
+        this.pendingSignupService = pendingSignupService;
         this.shopService = shopService;
     }
 
@@ -112,12 +140,31 @@ public class AuthController {
     @GetMapping("/me")
     public ResponseEntity<UserResponse> me(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
-        String token = authorization != null && authorization.startsWith("Bearer ")
-                ? authorization.substring("Bearer ".length())
-                : null;
-        return authService.authenticate(token)
+        return authService.authenticate(AuthInterceptor.bearerToken(authorization))
                 .map(user -> ResponseEntity.ok(UserResponse.from(user)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
+    }
+
+    /** Revokes the session token server-side; safe to call twice. */
+    @PostMapping("/logout")
+    public MessageResponse logout(HttpServletRequest request) {
+        authService.logout(AuthInterceptor.bearerToken(request));
+        return new MessageResponse("Logged out");
+    }
+
+    /**
+     * Owner adds a manager/staff login to their own shop. The shop is
+     * taken from the owner's token by the interceptor, so the request
+     * body cannot point at another shop.
+     */
+    @RequirePermission(Permission.MANAGE_STAFF)
+    @PostMapping("/staff")
+    public ResponseEntity<UserResponse> createStaff(
+            @Valid @RequestBody CreateStaffRequest request, HttpServletRequest httpRequest) {
+        AuthService.UserAccount owner = AuthInterceptor.currentUser(httpRequest);
+        AuthService.UserAccount staff = authService.createStaff(
+                request.email(), request.password(), owner.shopSlug(), request.role());
+        return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(staff));
     }
 
     // ---- Email OTP login / verification ----
@@ -125,14 +172,14 @@ public class AuthController {
     @PostMapping("/otp/request")
     public MessageResponse requestOtp(@Valid @RequestBody OtpRequest request) {
         otpService.requestCode(request.email());
-        // Same answer whether or not the email is registered.
-        return new MessageResponse(
-                "If that email has an account, a 6-digit code is on its way.");
+        // Same answer for login and signup, so nothing reveals whether
+        // the email already has an account.
+        return new MessageResponse("A 6-digit code is on its way to that email.");
     }
 
     @PostMapping("/otp/verify")
-    public LoginResponse verifyOtp(@Valid @RequestBody OtpVerifyRequest request) {
-        return LoginResponse.from(otpService.verifyCode(request.email(), request.code()));
+    public OtpVerifyResponse verifyOtp(@Valid @RequestBody OtpVerifyRequest request) {
+        return OtpVerifyResponse.from(otpService.verifyCode(request.email(), request.code()));
     }
 
     // ---- Google OAuth ----
@@ -172,10 +219,15 @@ public class AuthController {
         }
     }
 
-    @PostMapping("/oauth/complete")
-    public LoginResponse completeGoogleSignup(@Valid @RequestBody OAuthCompleteRequest request) {
+    /**
+     * Finishes signup for any verified-email provider (Google or email
+     * OTP) once onboarding has created the shop. The older
+     * /oauth/complete path stays as an alias for the same exchange.
+     */
+    @PostMapping({"/signup/complete", "/oauth/complete"})
+    public LoginResponse completeSignup(@Valid @RequestBody SignupCompleteRequest request) {
         return LoginResponse.from(
-                googleOAuthService.completeSignup(request.pendingToken(), request.shopSlug()));
+                pendingSignupService.complete(request.pendingToken(), request.shopSlug()));
     }
 
     private ResponseEntity<Void> redirect(String url) {
@@ -184,6 +236,18 @@ public class AuthController {
 
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    @ExceptionHandler(AuthService.RegistrationClosedException.class)
+    public ResponseEntity<String> handleRegistrationClosed(
+            AuthService.RegistrationClosedException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(exception.getMessage());
+    }
+
+    @ExceptionHandler(PendingSignupService.PendingSignupExpiredException.class)
+    public ResponseEntity<String> handlePendingExpired(
+            PendingSignupService.PendingSignupExpiredException exception) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(exception.getMessage());
     }
 
     @ExceptionHandler(AuthService.DuplicateEmailException.class)
@@ -207,6 +271,7 @@ public class AuthController {
     }
 
     @ExceptionHandler({OtpService.OtpNotConfiguredException.class,
+            OtpService.OtpDeliveryException.class,
             GoogleOAuthService.OAuthNotConfiguredException.class})
     public ResponseEntity<String> handleNotConfigured(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(exception.getMessage());

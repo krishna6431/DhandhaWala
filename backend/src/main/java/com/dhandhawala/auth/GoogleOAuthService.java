@@ -38,7 +38,6 @@ import org.springframework.web.client.RestClient;
 public class GoogleOAuthService {
 
     static final Duration STATE_TTL = Duration.ofMinutes(10);
-    static final Duration PENDING_TTL = Duration.ofMinutes(30);
 
     public static class OAuthNotConfiguredException extends RuntimeException {
         public OAuthNotConfiguredException() {
@@ -56,35 +55,41 @@ public class GoogleOAuthService {
     public record GoogleIdentity(String sub, String email, boolean emailVerified) {
     }
 
-    public record PendingSignup(String email, String googleSub, Instant expiresAt) {
-    }
-
     private final AuthService authService;
+    private final PendingSignupService pendingSignupService;
     private final String clientId;
     private final String clientSecret;
     private final String appBaseUrl;
     private final String frontendUrl;
     private final RestClient restClient;
     private final Map<String, Instant> states = new ConcurrentHashMap<>();
-    private final Map<String, PendingSignup> pendingByToken = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
     private final Clock clock;
 
     @Autowired
     public GoogleOAuthService(AuthService authService,
+                              PendingSignupService pendingSignupService,
                               @Value("${GOOGLE_CLIENT_ID:}") String clientId,
                               @Value("${GOOGLE_CLIENT_SECRET:}") String clientSecret,
                               @Value("${APP_BASE_URL:https://dhandhawala-backend.onrender.com}")
                               String appBaseUrl,
                               @Value("${FRONTEND_URL:https://dhandhawala.vercel.app}")
                               String frontendUrl) {
-        this(authService, clientId, clientSecret, appBaseUrl, frontendUrl,
-                RestClient.create(), Clock.systemUTC());
+        this(authService, pendingSignupService, clientId, clientSecret, appBaseUrl,
+                frontendUrl, RestClient.create(), Clock.systemUTC());
     }
 
     GoogleOAuthService(AuthService authService, String clientId, String clientSecret,
                        String appBaseUrl, String frontendUrl, RestClient restClient, Clock clock) {
+        this(authService, new PendingSignupService(authService, clock), clientId,
+                clientSecret, appBaseUrl, frontendUrl, restClient, clock);
+    }
+
+    GoogleOAuthService(AuthService authService, PendingSignupService pendingSignupService,
+                       String clientId, String clientSecret,
+                       String appBaseUrl, String frontendUrl, RestClient restClient, Clock clock) {
         this.authService = authService;
+        this.pendingSignupService = pendingSignupService;
         this.clientId = clientId == null ? "" : clientId.trim();
         this.clientSecret = clientSecret == null ? "" : clientSecret.trim();
         this.appBaseUrl = stripTrailingSlash(appBaseUrl);
@@ -150,10 +155,10 @@ public class GoogleOAuthService {
             }
             return new CallbackResult(authService.createSession(user), null);
         }
-        String pendingToken = randomToken();
-        pendingByToken.put(pendingToken, new PendingSignup(
-                AuthService.normalize(identity.email()), identity.sub(),
-                clock.instant().plus(PENDING_TTL)));
+        // Same pending-signup hand-off email OTP uses: one flow for
+        // every verified-email provider to finish creating the shop.
+        String pendingToken = pendingSignupService.issue(
+                identity.email(), "GOOGLE", identity.sub());
         return new CallbackResult(null, pendingToken);
     }
 
@@ -162,13 +167,12 @@ public class GoogleOAuthService {
 
     /** Finishes signup for a new Google user once their shop exists. */
     public AuthService.Session completeSignup(String pendingToken, String shopSlug) {
-        PendingSignup pending = pendingToken == null ? null : pendingByToken.remove(pendingToken);
-        if (pending == null || clock.instant().isAfter(pending.expiresAt())) {
-            throw new OAuthFailedException("Google signup expired. Please sign in with Google again.");
+        try {
+            return pendingSignupService.complete(pendingToken, shopSlug);
+        } catch (PendingSignupService.PendingSignupExpiredException expired) {
+            throw new OAuthFailedException(
+                    "Google signup expired. Please sign in with Google again.");
         }
-        AuthService.UserAccount user = authService.registerExternal(
-                pending.email(), shopSlug, StaffRole.OWNER, "GOOGLE", pending.googleSub());
-        return authService.createSession(user);
     }
 
     private GoogleIdentity fetchIdentity(String code) {

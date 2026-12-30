@@ -22,6 +22,8 @@ that owns its rule beats a class hierarchy nobody needs yet.
 | API input | DTO + Bean Validation | Request records per endpoint | Domain records stay persistence- and web-free |
 | Errors | Centralised handler | `GlobalExceptionHandler` one JSON shape | New exception type maps in one place |
 | OTP | Clock injection | `OtpService` takes a `Clock` | Deterministic expiry tests |
+| Endpoint security | Declarative annotation + interceptor (Chain of Responsibility) | `@RequirePermission` per endpoint, `AuthInterceptor` checks token, tenant slug, RBAC | New endpoint = one annotation; new permission = enum + policy entry |
+| Verified-email signup | Shared pending-signup hand-off | `PendingSignupService` for Google and email OTP | New login provider proves email, reuses shop-completion flow |
 
 ## Rules for new slices
 
@@ -44,10 +46,11 @@ that owns its rule beats a class hierarchy nobody needs yet.
    (Ports and Adapters). Deferred: it touches every module and needs a
    local JDK to refactor safely; do it module by module, customers or
    products first, once the structure refactor is pushed.
-2. **Unauthenticated shop endpoints.** Products, bills, orders and
-   customers need no token yet; knowing a shop slug is enough. Add an
-   auth filter plus `RolePermissions` checks before real shops onboard.
-   This is the top security gap.
+2. **Pending signup tokens are in memory.** They last 30 minutes on
+   the single backend instance, which fits today. Before running
+   multiple instances, move them behind a hashed-token table like
+   sessions; callers do not change. (Shop endpoints themselves are
+   authenticated and role-checked since 2026-12-30.)
 3. **Balance and ledger are not one transaction.** The conditional
    balance UPDATE and the ledger INSERT are separate transactions, so a
    crash between them leaves a balance without its entry. Same shape in

@@ -11,4 +11,6 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     Optional<UserEntity> findByGoogleSub(String googleSub);
 
     boolean existsByEmail(String email);
+
+    boolean existsByShopSlug(String shopSlug);
 }
