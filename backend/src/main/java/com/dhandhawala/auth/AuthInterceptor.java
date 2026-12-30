@@ -92,7 +92,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         Object variables = request.getAttribute(
                 HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (variables instanceof Map<?, ?> map) {
-            Object slug = ((Map<String, String>) map).get("slug");
+            String slug = ((Map<String, String>) map).get("slug");
             return slug == null || slug.isBlank() ? null : slug;
         }
         return null;
