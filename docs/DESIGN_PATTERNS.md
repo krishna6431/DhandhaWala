@@ -1,0 +1,76 @@
+# DhandhaWala design patterns and LLD rules
+
+Rule for every slice: extensible first. Pick the pattern that fits the
+problem, keep the rule in one place, and leave a named extension point
+instead of a copied branch. No pattern for its own sake - a small enum
+that owns its rule beats a class hierarchy nobody needs yet.
+
+## Patterns already in use
+
+| Area | Pattern | Where | Extension point |
+| --- | --- | --- | --- |
+| Module layout | Layered architecture, feature modules | controller / service / domain / dto / entity / repository per feature (local refactor, pending push) | New feature = new module, same layers |
+| Persistence | Repository | Spring Data JPA repositories in `persistence/` | New aggregate = entity + repository pair |
+| Optional database | Adapter selection via `ObjectProvider` | Services fall back to in-memory maps when `DATABASE_URL` is unset | See gap 1 below |
+| Orders | State (transition map on the enum) | `OrderStatus.canMoveTo` | New status or transition edited in one switch |
+| Roles | RBAC policy map | `RolePermissions` EnumMap | New permission = enum value + map entry |
+| Bills and orders | Snapshot | Lines copy product name and price at sale time | Price edits never rewrite history |
+| Customers | Append-only ledger | `customer_due_entries` with balance-after per entry | Discount/write-off = new `DueEntryType` |
+| Due changes | Strategy via enum polymorphism | `DueEntryType.applyTo` owns DUE vs PAYMENT balance rule | One `adjustDue` flow in `CustomerService` |
+| Stock and payments | Atomic conditional update | `WHERE stock + delta >= 0`, `WHERE outstanding >= amount` | Same guard shape for any never-negative balance |
+| Entities | Static factory | `Entity.from(domain)` / `toDomain()` | Mapping stays out of services |
+| API input | DTO + Bean Validation | Request records per endpoint | Domain records stay persistence- and web-free |
+| Errors | Centralised handler | `GlobalExceptionHandler` one JSON shape | New exception type maps in one place |
+| OTP | Clock injection | `OtpService` takes a `Clock` | Deterministic expiry tests |
+
+## Rules for new slices
+
+1. Money is paise in a `long`, formatted only at display. Never float.
+2. Every shop-scoped uniqueness is composite `(shop_slug, x)`, enforced
+   by a database constraint, with the service check only for a friendly
+   error. The constraint is the real guard against races.
+3. State machines live on the enum, not as if-chains in services.
+4. Balances that must never go negative use a conditional UPDATE and
+   check the affected-row count; never read-then-write.
+5. History is append-only with snapshots; corrections are new entries.
+6. Controllers stay thin: validate, delegate, map exceptions to status.
+7. One commit per slice, tests for the rule that slice introduces.
+
+## Known gaps, in priority order
+
+1. **Dual-mode branching in services.** Each service branches between
+   JPA and in-memory storage. The clean shape is a store port per module
+   (interface) with JPA and in-memory adapters chosen once by Spring
+   (Ports and Adapters). Deferred: it touches every module and needs a
+   local JDK to refactor safely; do it module by module, customers or
+   products first, once the structure refactor is pushed.
+2. **Unauthenticated shop endpoints.** Products, bills, orders and
+   customers need no token yet; knowing a shop slug is enough. Add an
+   auth filter plus `RolePermissions` checks before real shops onboard.
+   This is the top security gap.
+3. **Balance and ledger are not one transaction.** The conditional
+   balance UPDATE and the ledger INSERT are separate transactions, so a
+   crash between them leaves a balance without its entry. Same shape in
+   order confirm (stock, then order save). Fix with a unit-of-work /
+   `TransactionTemplate` once the database is always on (gap 1 removes
+   the in-memory branch that blocks `@Transactional` today).
+4. **No idempotency keys.** Retried bill, order or payment requests can
+   double-apply. Add a client-supplied idempotency key with a unique
+   constraint per shop before payments go live.
+5. **`PaymentMethod` is a plain enum.** When UPI verification, udhaar
+   posting to the customer ledger, or refunds arrive, give each method
+   its behaviour (Strategy) instead of branching in `BillService`.
+   UDHAAR bills should post a DUE entry through `CustomerService`.
+6. **No `Money` value object.** Paise `long`s are correct but untyped;
+   a small `Money` record would stop mixing price and quantity. Worth
+   it when GST/tax calculation lands, invasive before that.
+7. **`Instant.now()` in most services.** `OtpService` already injects a
+   `Clock`; extend that when time-based rules (due reminders, expiry)
+   need deterministic tests.
+8. **No domain events.** Order confirmed, due added and low stock are
+   natural events for WhatsApp messages and AI insights later. Add an
+   event publisher (Observer) when the first consumer exists, not
+   before.
+9. **Ad-hoc filters.** Low-stock threshold and `onlyWithDues` are
+   one-off queries; if reporting grows, move to Specification-style
+   composable filters instead of multiplying repository methods.

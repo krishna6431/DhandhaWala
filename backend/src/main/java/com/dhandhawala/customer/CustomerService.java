@@ -116,33 +116,34 @@ public class CustomerService {
     }
 
     public CustomerDueEntry addDue(String shopSlug, UUID customerId, AdjustDueRequest request) {
-        Customer current = getCustomer(shopSlug, customerId);
-        Instant now = Instant.now();
-        long balanceAfter;
-        if (customerRepository != null) {
-            customerRepository.addDue(shopSlug, customerId, request.amountPaise(), now);
-            balanceAfter = getCustomer(shopSlug, customerId).outstandingDuePaise();
-        } else {
-            Customer updated = customersByShopAndId.compute(key(shopSlug, customerId),
-                    (key, customer) -> customer.withOutstandingDue(
-                            customer.outstandingDuePaise() + request.amountPaise(), now));
-            balanceAfter = updated.outstandingDuePaise();
-        }
-        CustomerDueEntry entry = new CustomerDueEntry(UUID.randomUUID(), customerId, shopSlug,
-                DueEntryType.DUE, request.amountPaise(), balanceAfter,
-                trimOrNull(request.note()), now);
-        saveEntry(entry);
-        return entry;
+        return adjustDue(shopSlug, customerId, DueEntryType.DUE, request);
     }
 
     public CustomerDueEntry recordPayment(String shopSlug, UUID customerId,
                                           AdjustDueRequest request) {
-        Customer current = getCustomer(shopSlug, customerId);
+        return adjustDue(shopSlug, customerId, DueEntryType.PAYMENT, request);
+    }
+
+    /**
+     * One flow for every ledger change: the entry type owns the balance
+     * rule, the repository owns atomicity in PostgreSQL (conditional
+     * UPDATE for payments), and the ledger append is shared. Adding a
+     * discount or write-off later means a new DueEntryType constant and
+     * one repository update, not a copied service method.
+     */
+    private CustomerDueEntry adjustDue(String shopSlug, UUID customerId,
+                                       DueEntryType type, AdjustDueRequest request) {
+        getCustomer(shopSlug, customerId);
         Instant now = Instant.now();
         long balanceAfter;
         if (customerRepository != null) {
-            if (customerRepository.recordPayment(
-                    shopSlug, customerId, request.amountPaise(), now) == 0) {
+            int updated = switch (type) {
+                case DUE -> customerRepository.addDue(
+                        shopSlug, customerId, request.amountPaise(), now);
+                case PAYMENT -> customerRepository.recordPayment(
+                        shopSlug, customerId, request.amountPaise(), now);
+            };
+            if (updated == 0) {
                 throw new ExcessPaymentException(
                         getCustomer(shopSlug, customerId).outstandingDuePaise(),
                         request.amountPaise());
@@ -150,19 +151,14 @@ public class CustomerService {
             balanceAfter = getCustomer(shopSlug, customerId).outstandingDuePaise();
         } else {
             Customer updated = customersByShopAndId.compute(key(shopSlug, customerId),
-                    (key, customer) -> {
-                        if (request.amountPaise() > customer.outstandingDuePaise()) {
-                            throw new ExcessPaymentException(
-                                    customer.outstandingDuePaise(), request.amountPaise());
-                        }
-                        return customer.withOutstandingDue(
-                                customer.outstandingDuePaise() - request.amountPaise(), now);
-                    });
+                    (key, customer) -> customer.withOutstandingDue(
+                            type.applyTo(customer.outstandingDuePaise(),
+                                    request.amountPaise()),
+                            now));
             balanceAfter = updated.outstandingDuePaise();
         }
         CustomerDueEntry entry = new CustomerDueEntry(UUID.randomUUID(), customerId, shopSlug,
-                DueEntryType.PAYMENT, request.amountPaise(), balanceAfter,
-                trimOrNull(request.note()), now);
+                type, request.amountPaise(), balanceAfter, trimOrNull(request.note()), now);
         saveEntry(entry);
         return entry;
     }
