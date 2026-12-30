@@ -6,9 +6,12 @@ import { useRouter } from "next/navigation";
 import {
   apiFetch,
   clearSession,
+  fetchOrders,
+  formatPaise,
   getSavedShop,
   getToken,
   SessionUser,
+  ShopOrder,
 } from "../lib/api";
 import { ModuleIcon, icons } from "../icons";
 
@@ -16,7 +19,7 @@ const navItems: { label: string; href: string; active: boolean; icon: keyof type
   { label: "Overview", href: "/dashboard", active: true, icon: "overview" },
   { label: "Inventory", href: "/dashboard", active: false, icon: "inventory" },
   { label: "Billing", href: "/dashboard", active: false, icon: "billing" },
-  { label: "Orders", href: "/dashboard", active: false, icon: "orders" },
+  { label: "Orders", href: "/dashboard/orders", active: false, icon: "orders" },
   { label: "Customers and udhaar", href: "/dashboard", active: false, icon: "udhaar" },
   { label: "Storefront", href: "/dashboard", active: false, icon: "storefront" },
   { label: "AI assistant", href: "/dashboard", active: false, icon: "ai" },
@@ -65,6 +68,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [checked, setChecked] = useState(false);
+  const [orders, setOrders] = useState<ShopOrder[] | null>(null);
 
   useEffect(() => {
     const token = getToken();
@@ -75,9 +79,15 @@ export default function DashboardPage() {
     apiFetch<SessionUser>("/api/auth/me", {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((me) => {
+      .then(async (me) => {
         setUser(me);
         setChecked(true);
+        try {
+          const list = await fetchOrders(me.shopSlug);
+          setOrders([...list].sort((a, b) => b.orderNumber - a.orderNumber));
+        } catch {
+          setOrders([]);
+        }
       })
       .catch(() => {
         clearSession();
@@ -163,7 +173,15 @@ export default function DashboardPage() {
                   <ModuleIcon name={stat.icon} />
                 </span>
               </div>
-              <p className="stat-value">—</p>
+              <p className="stat-value">
+                {stat.label === "Orders today" && orders !== null
+                  ? orders.filter(
+                      (order) =>
+                        new Date(order.createdAt).toDateString() ===
+                        new Date().toDateString(),
+                    ).length
+                  : "—"}
+              </p>
               <p className="stat-hint">{stat.hint}</p>
             </article>
           ))}
@@ -192,12 +210,38 @@ export default function DashboardPage() {
         <article className="panel glass">
           <div className="panel-head">
             <h2>Recent orders</h2>
-            <span className="live-pill">Orders</span>
+            <Link className="live-pill" href="/dashboard/orders">
+              Open order inbox
+            </Link>
           </div>
-          <p className="empty-state">
-            No orders yet. Orders from your shop, Instagram, and WhatsApp will
-            show up here once order capture is built.
-          </p>
+          {orders === null ? (
+            <p className="empty-state">Loading orders...</p>
+          ) : orders.length === 0 ? (
+            <p className="empty-state">
+              No orders yet. Orders from your shop, Instagram, and WhatsApp will
+              show up here.
+            </p>
+          ) : (
+            <div className="order-list">
+              {orders.slice(0, 5).map((order) => (
+                <article className="order-card" key={order.id}>
+                  <div className="order-card-head">
+                    <div>
+                      <strong>Order #{order.orderNumber}</strong>
+                      <small>
+                        {order.customerName} · {formatPaise(order.totalPaise)}
+                      </small>
+                    </div>
+                    <span
+                      className={`order-status order-status-${order.status.toLowerCase()}`}
+                    >
+                      {order.status}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </article>
       </section>
     </div>

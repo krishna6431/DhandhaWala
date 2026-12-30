@@ -135,3 +135,58 @@ export async function completeGoogleSignup(pendingToken: string, shopSlug: strin
   saveSession(result.token, result.user);
   return result.user;
 }
+
+export type OrderStatus =
+  | "PENDING"
+  | "CONFIRMED"
+  | "READY"
+  | "DELIVERED"
+  | "CANCELLED";
+
+export type ShopOrder = {
+  id: string;
+  shopSlug: string;
+  orderNumber: number;
+  customerName: string;
+  customerPhone: string;
+  lines: {
+    sku: string;
+    productName: string;
+    unitPricePaise: number;
+    quantity: number;
+    lineTotalPaise: number;
+  }[];
+  totalPaise: number;
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Orders for the signed-in shop, newest handling is left to the caller. */
+export async function fetchOrders(shopSlug: string): Promise<ShopOrder[]> {
+  return apiFetch<ShopOrder[]>(`/api/shops/${encodeURIComponent(shopSlug)}/orders`);
+}
+
+/**
+ * Moves an order along its lifecycle. The backend owns the transition
+ * rules and returns 409 for an invalid jump, so the UI only offers the
+ * next sensible step and shows the server message if it is refused.
+ */
+export async function updateOrderStatus(
+  shopSlug: string,
+  orderId: string,
+  status: OrderStatus,
+): Promise<ShopOrder> {
+  return apiFetch<ShopOrder>(
+    `/api/shops/${encodeURIComponent(shopSlug)}/orders/${orderId}/status`,
+    { method: "PATCH", body: JSON.stringify({ status }) },
+  );
+}
+
+/** Money is stored in paise everywhere; format only at display time. */
+export function formatPaise(paise: number): string {
+  return `₹${(paise / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
