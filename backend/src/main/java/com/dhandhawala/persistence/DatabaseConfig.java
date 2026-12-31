@@ -3,9 +3,18 @@ package com.dhandhawala.persistence;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityManagerFactory;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,6 +42,9 @@ import org.springframework.transaction.PlatformTransactionManager;
         entityManagerFactoryRef = "entityManagerFactory",
         transactionManagerRef = "transactionManager")
 public class DatabaseConfig {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(DatabaseConfig.class);
 
     @Bean
     public DataSource dataSource(
@@ -72,5 +84,48 @@ public class DatabaseConfig {
     @Bean
     public PlatformTransactionManager transactionManager(EntityManagerFactory entityManagerFactory) {
         return new JpaTransactionManager(entityManagerFactory);
+    }
+
+    /**
+     * Drops the enum check constraint Hibernate created on
+     * idempotency_records.operation when the table first appeared.
+     * hbm2ddl update never widens that constraint, so adding a new
+     * IdempotencyOperation (CREATE_BILL, RECORD_DUE_PAYMENT) would
+     * fail every claim insert against the old allowed-values list.
+     * The Java enum plus the varchar length remain the guard; this
+     * runs on every startup and is a no-op once the constraint is
+     * gone. A migration tool replaces this with the schema work.
+     */
+    @Bean
+    public ApplicationRunner dropIdempotencyOperationCheck(DataSource dataSource) {
+        return args -> {
+            List<String> constraints = new ArrayList<>();
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement query = connection.prepareStatement(
+                         "select conname from pg_constraint "
+                                 + "where conrelid = 'idempotency_records'::regclass "
+                                 + "and contype = 'c' "
+                                 + "and pg_get_constraintdef(oid) like '%operation%'");
+                 ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    constraints.add(rows.getString(1));
+                }
+            } catch (Exception failure) {
+                // Table may not exist yet on a brand-new database;
+                // hbm2ddl creates it with current enum values.
+                log.warn("Idempotency constraint check skipped: {}",
+                        failure.getMessage());
+                return;
+            }
+            for (String constraint : constraints) {
+                try (Connection connection = dataSource.getConnection();
+                     Statement statement = connection.createStatement()) {
+                    statement.execute("alter table idempotency_records "
+                            + "drop constraint if exists \"" + constraint + "\"");
+                    log.info("Dropped stale idempotency operation "
+                            + "check constraint {}", constraint);
+                }
+            }
+        };
     }
 }
