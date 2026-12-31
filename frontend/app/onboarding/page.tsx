@@ -149,8 +149,8 @@ export default function OnboardingPage() {
             are logged in as the owner - next, add your first products.
           </p>
           <div className="cta-row">
-            <Link className="cta-link" href="/dashboard">
-              Open the dashboard
+            <Link className="cta-link" href="/dashboard/products">
+              Add your first products
               <span aria-hidden="true">→</span>
             </Link>
             <Link className="secondary-link" href="/">

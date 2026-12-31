@@ -249,3 +249,23 @@ html{scroll-behavior:auto}}
 .order-next{border:1px solid rgba(46,230,168,.55);background:rgba(46,230,168,.18);color:var(--emerald)}
 .order-cancel{border:1px solid var(--stroke);background:transparent;color:var(--muted)}
 .order-next:disabled,.order-cancel:disabled{opacity:.55;cursor:wait}
+
+/* Module pages: inventory, billing, customers, staff */
+.module-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;align-items:end;margin-bottom:18px}
+.module-form label{display:grid;gap:8px;font-weight:750;font-size:14.5px}
+.module-form input,.module-form select{width:100%;padding:13px 15px;border:1px solid var(--stroke);border-radius:14px;background:rgba(8,12,30,.45);color:var(--text);font:inherit;font-weight:500}
+.module-form input::placeholder{color:var(--muted-2)}
+.module-form input:focus,.module-form select:focus{outline:none;border-color:rgba(255,178,94,.75);box-shadow:0 0 0 4px rgba(255,138,61,.18)}
+.module-form select option{background:#101736;color:var(--text)}
+.qty-stepper{display:flex;align-items:center;gap:12px;flex:none}
+.qty-stepper button{width:36px;height:36px;border-radius:50%;border:1px solid var(--stroke);background:var(--glass);color:var(--text);font:inherit;font-size:18px;font-weight:800;cursor:pointer}
+.qty-stepper button:hover:not(:disabled){background:var(--glass-strong)}
+.qty-stepper button:disabled{opacity:.4;cursor:not-allowed}
+.qty-stepper span{font-weight:800;min-width:20px;text-align:center}
+.cart-total{margin:16px 0;font-size:17px;color:var(--muted)}
+.cart-total strong{color:var(--text)}
+.form-success{padding:14px 18px;border:1px solid rgba(46,230,168,.5);border-radius:16px;background:rgba(46,230,168,.12);color:var(--emerald);font-weight:700}
+.low-stock-note{margin:10px 0 0;color:#ffd166;font-weight:650;font-size:14px}
+.stat-link{text-decoration:none;color:inherit;display:block;transition:transform .2s}
+.stat-link:hover{transform:translateY(-3px)}
+@media(max-width:640px){.order-card-head{flex-wrap:wrap}.qty-stepper{margin-left:auto}}

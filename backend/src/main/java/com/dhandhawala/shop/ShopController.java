@@ -1,6 +1,8 @@
 package com.dhandhawala.shop;
 
+import com.dhandhawala.product.ProductService;
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -23,9 +25,39 @@ import org.springframework.web.bind.annotation.RestController;
 public class ShopController {
 
     private final ShopService shopService;
+    private final ProductService productService;
 
-    public ShopController(ShopService shopService) {
+    public ShopController(ShopService shopService, ProductService productService) {
         this.shopService = shopService;
+        this.productService = productService;
+    }
+
+    /** One product as a customer sees it: price and availability, never exact stock. */
+    public record StorefrontProduct(
+            String sku, String name, long pricePaise, String category, boolean inStock) {
+    }
+
+    public record StorefrontResponse(ShopResponse shop, List<StorefrontProduct> products) {
+    }
+
+    /**
+     * Public storefront catalog for sharing on WhatsApp/Instagram.
+     * Deliberately a separate read model from the authenticated product
+     * API: customers see name, price and in-stock only - no stock
+     * counts, no UPI id, nothing private.
+     */
+    @GetMapping("/{slug}/storefront")
+    public ResponseEntity<StorefrontResponse> getStorefront(@PathVariable String slug) {
+        return shopService.findBySlug(slug)
+                .map(shop -> ResponseEntity.ok(new StorefrontResponse(
+                        ShopResponse.from(shop),
+                        productService.listProducts(slug).stream()
+                                .filter(product -> product.active())
+                                .map(product -> new StorefrontProduct(
+                                        product.sku(), product.name(), product.pricePaise(),
+                                        product.category(), product.stockQuantity() > 0))
+                                .toList())))
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @PostMapping

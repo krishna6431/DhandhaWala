@@ -21,7 +21,7 @@ public record ShopResponse(
                 shop.type(),
                 shop.city(),
                 shop.slug(),
-                "dhandhawala.in/" + shop.slug(),
+                "dhandhawala.vercel.app/shop/" + shop.slug(),
                 shop.createdAt());
     }
 }

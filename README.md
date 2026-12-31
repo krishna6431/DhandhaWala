@@ -2,15 +2,17 @@
 
 SaaS software for small shopkeepers and Instagram sellers.
 
-DhandhaWala helps a small business run the whole shop from one place: products and inventory, billing with GST invoices, UPI payments and udhaar/khata, orders from walk-in customers, Instagram and WhatsApp, customer dues, expenses, reports, and a shareable storefront catalog link for online sellers.
+DhandhaWala helps a small business run the whole shop from one place: products and inventory, POS billing with cash, UPI and udhaar/khata, orders from walk-in customers, Instagram and WhatsApp, customer dues, staff roles, and a shareable storefront catalog link for online sellers.
 
-AI is built into the workflow: photo-to-product listings, receipt scanning, reorder predictions, customer reply drafts, and plain-English sales insights.
+AI features (photo-to-product listings, receipt scanning, reorder predictions, customer reply drafts) are on the roadmap - see `docs/ROADMAP.md`.
 
 ## Live demo
 
 - Frontend (Vercel): https://dhandhawala.vercel.app/
 - Backend (Render): https://dhandhawala-backend.onrender.com
 - Health check: https://dhandhawala-backend.onrender.com/api/health
+- Dashboard modules: inventory (`/dashboard/products`), billing (`/dashboard/billing`), orders (`/dashboard/orders`), customers and udhaar (`/dashboard/customers`), staff (`/dashboard/staff`)
+- Public storefront per shop: `https://dhandhawala.vercel.app/shop/{slug}` - catalog and prices, no login
 
 The backend sleeps when idle on the current hosting tier, so the first request can take about a minute to wake it.
 

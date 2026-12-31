@@ -229,3 +229,191 @@ export function formatPaise(paise: number): string {
     maximumFractionDigits: 2,
   })}`;
 }
+
+/** Rupees typed by the shopkeeper -> paise stored by the backend. */
+export function rupeesToPaise(rupees: string): number {
+  return Math.round(Number(rupees) * 100);
+}
+
+export type Product = {
+  id: string;
+  shopSlug: string;
+  name: string;
+  sku: string;
+  pricePaise: number;
+  stockQuantity: number;
+  category: string | null;
+  active: boolean;
+  createdAt: string;
+};
+
+const shopPath = (shopSlug: string) =>
+  `/api/shops/${encodeURIComponent(shopSlug)}`;
+
+export function fetchProducts(shopSlug: string): Promise<Product[]> {
+  return apiFetch<Product[]>(`${shopPath(shopSlug)}/products`);
+}
+
+export function createProduct(
+  shopSlug: string,
+  input: { name: string; sku: string; pricePaise: number; stockQuantity: number; category?: string },
+): Promise<Product> {
+  return apiFetch<Product>(`${shopPath(shopSlug)}/products`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function adjustStock(
+  shopSlug: string,
+  sku: string,
+  delta: number,
+): Promise<Product> {
+  return apiFetch<Product>(
+    `${shopPath(shopSlug)}/products/${encodeURIComponent(sku)}/stock`,
+    { method: "PATCH", body: JSON.stringify({ delta }) },
+  );
+}
+
+export type PaymentMethod = "CASH" | "UPI" | "UDHAAR";
+
+export type Bill = {
+  id: string;
+  shopSlug: string;
+  billNumber: number;
+  lines: ShopOrder["lines"];
+  totalPaise: number;
+  paymentMethod: PaymentMethod;
+  createdAt: string;
+};
+
+export function fetchBills(shopSlug: string): Promise<Bill[]> {
+  return apiFetch<Bill[]>(`${shopPath(shopSlug)}/bills`);
+}
+
+export function createBill(
+  shopSlug: string,
+  items: { sku: string; quantity: number }[],
+  paymentMethod: PaymentMethod,
+): Promise<Bill> {
+  return apiFetch<Bill>(`${shopPath(shopSlug)}/bills`, {
+    method: "POST",
+    body: JSON.stringify({ items, paymentMethod }),
+  });
+}
+
+/**
+ * Creates an order with an idempotency key: one UUID per checkout
+ * attempt, resent unchanged if the shopkeeper retries after a network
+ * drop, so the backend replays the original order instead of
+ * duplicating it.
+ */
+export function createOrder(
+  shopSlug: string,
+  input: {
+    customerName: string;
+    customerPhone: string;
+    items: { sku: string; quantity: number }[];
+  },
+  idempotencyKey: string,
+): Promise<ShopOrder> {
+  return apiFetch<ShopOrder>(`${shopPath(shopSlug)}/orders`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export type Customer = {
+  id: string;
+  shopSlug: string;
+  name: string;
+  phone: string;
+  outstandingDuePaise: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DueEntry = {
+  id: string;
+  customerId: string;
+  shopSlug: string;
+  type: "DUE" | "PAYMENT";
+  amountPaise: number;
+  balanceAfterPaise: number;
+  note: string | null;
+  createdAt: string;
+};
+
+export function fetchCustomers(
+  shopSlug: string,
+  onlyWithDues = false,
+): Promise<Customer[]> {
+  return apiFetch<Customer[]>(
+    `${shopPath(shopSlug)}/customers?onlyWithDues=${onlyWithDues}`,
+  );
+}
+
+export function createCustomer(
+  shopSlug: string,
+  input: { name: string; phone: string; openingDuePaise: number },
+): Promise<Customer> {
+  return apiFetch<Customer>(`${shopPath(shopSlug)}/customers`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchDueEntries(
+  shopSlug: string,
+  customerId: string,
+): Promise<DueEntry[]> {
+  return apiFetch<DueEntry[]>(`${shopPath(shopSlug)}/customers/${customerId}/dues`);
+}
+
+/** kind "dues" adds udhaar, "payments" records money received. */
+export function adjustDue(
+  shopSlug: string,
+  customerId: string,
+  kind: "dues" | "payments",
+  amountPaise: number,
+  note?: string,
+): Promise<DueEntry> {
+  return apiFetch<DueEntry>(
+    `${shopPath(shopSlug)}/customers/${customerId}/${kind}`,
+    { method: "POST", body: JSON.stringify({ amountPaise, note }) },
+  );
+}
+
+export function createStaff(input: {
+  email: string;
+  password: string;
+  role: "MANAGER" | "STAFF";
+}): Promise<SessionUser> {
+  return apiFetch<SessionUser>("/api/auth/staff", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export type Storefront = {
+  shop: {
+    name: string;
+    ownerName: string;
+    type: string;
+    city: string;
+    slug: string;
+  };
+  products: {
+    sku: string;
+    name: string;
+    pricePaise: number;
+    category: string | null;
+    inStock: boolean;
+  }[];
+};
+
+/** Public catalog - no login, safe to share on WhatsApp/Instagram. */
+export function fetchStorefront(slug: string): Promise<Storefront> {
+  return apiFetch<Storefront>(`${shopPath(slug)}/storefront`);
+}

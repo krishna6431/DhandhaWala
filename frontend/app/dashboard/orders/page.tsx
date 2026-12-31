@@ -1,21 +1,18 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
-  apiFetch,
-  clearSession,
+  createOrder,
   fetchOrders,
+  fetchProducts,
   formatPaise,
-  getSavedShop,
-  getToken,
   OrderStatus,
-  SessionUser,
+  Product,
   ShopOrder,
   updateOrderStatus,
 } from "../../lib/api";
-import { ModuleIcon } from "../../icons";
+import { CartLine, CartPicker } from "../cart";
+import { CheckingLogin, DashboardShell, useSession } from "../shell";
 
 const FILTERS: ("ALL" | OrderStatus)[] = [
   "ALL",
@@ -34,12 +31,20 @@ const NEXT_STEP: Partial<Record<OrderStatus, { status: OrderStatus; label: strin
 };
 
 export default function OrdersPage() {
-  const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(null);
+  const user = useSession();
   const [orders, setOrders] = useState<ShopOrder[] | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("ALL");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [customer, setCustomer] = useState({ name: "", phone: "" });
+  const [creating, setCreating] = useState(false);
+  // One idempotency key per order attempt: kept across retries of the
+  // same attempt (network drop, double tap) so the backend replays
+  // instead of duplicating, replaced only after a success.
+  const idempotencyKey = useRef<string>(crypto.randomUUID());
 
   const load = useCallback(async (shopSlug: string) => {
     try {
@@ -49,26 +54,55 @@ export default function OrdersPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load orders.");
     }
+    try {
+      setProducts(await fetchProducts(shopSlug));
+    } catch {
+      setProducts([]);
+    }
   }, []);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      router.replace("/login");
-      return;
+    if (user) load(user.shopSlug);
+  }, [user, load]);
+
+  if (!user) return <CheckingLogin label="Orders" />;
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    if (!user || cart.length === 0) return;
+    setCreating(true);
+    setError("");
+    setNotice("");
+    try {
+      const order = await createOrder(
+        user.shopSlug,
+        {
+          customerName: customer.name.trim(),
+          customerPhone: customer.phone.trim(),
+          items: cart,
+        },
+        idempotencyKey.current,
+      );
+      idempotencyKey.current = crypto.randomUUID();
+      setOrders((current) => [
+        order,
+        ...(current ?? []).filter((item) => item.id !== order.id),
+      ]);
+      setCart([]);
+      setCustomer({ name: "", phone: "" });
+      setNotice(
+        `Order #${order.orderNumber} created for ${order.customerName} - ${formatPaise(order.totalPaise)}, pending confirmation.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not create the order. Retrying is safe - it will not duplicate.",
+      );
+    } finally {
+      setCreating(false);
     }
-    apiFetch<SessionUser>("/api/auth/me", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((me) => {
-        setUser(me);
-        return load(me.shopSlug);
-      })
-      .catch(() => {
-        clearSession();
-        router.replace("/login");
-      });
-  }, [load, router]);
+  }
 
   async function move(order: ShopOrder, status: OrderStatus) {
     if (!user) return;
@@ -88,18 +122,6 @@ export default function OrdersPage() {
     }
   }
 
-  if (!user) {
-    return (
-      <main>
-        <section className="success-card glass">
-          <p className="eyebrow">Orders</p>
-          <h1>Checking your login...</h1>
-        </section>
-      </main>
-    );
-  }
-
-  const shopLabel = getSavedShop()?.name ?? user.shopSlug;
   const visible = (orders ?? []).filter(
     (order) => filter === "ALL" || order.status === filter,
   );
@@ -108,157 +130,156 @@ export default function OrdersPage() {
   ).length;
 
   return (
-    <div className="dashboard">
-      <aside className="sidebar glass">
-        <Link className="brand" href="/">
-          <span className="brand-mark" aria-hidden="true">
-            D
-          </span>
-          DhandhaWala
-        </Link>
-        <p className="shop-name">{shopLabel}</p>
-        <nav aria-label="Dashboard">
-          <ul className="nav-list">
-            <li>
-              <Link className="nav-link" href="/dashboard">
-                <ModuleIcon name="overview" />
-                Overview
-              </Link>
-            </li>
-            <li>
-              <Link className="nav-link nav-link-active" href="/dashboard/orders" aria-current="page">
-                <ModuleIcon name="orders" />
-                Orders
-              </Link>
-            </li>
-          </ul>
-        </nav>
-        <div className="sidebar-card">
-          <strong>Stock moves on confirm</strong>
-          <p>
-            A pending order does not block inventory. Confirming deducts stock,
-            and cancelling a confirmed order puts it back.
-          </p>
-        </div>
-      </aside>
+    <DashboardShell
+      user={user}
+      active="/dashboard/orders"
+      title="Order inbox."
+      subtitle={
+        orders === null
+          ? "Loading your orders..."
+          : `${openCount} open of ${orders.length} orders. Stock moves on confirm, not on creation.`
+      }
+    >
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && <p className="form-success">{notice}</p>}
 
-      <section className="dashboard-main">
-        <header className="dashboard-header glass">
-          <div>
-            <p className="eyebrow">Orders</p>
-            <h1 className="dashboard-title">
-              Order <span className="gradient-text">inbox.</span>
-            </h1>
-            <p className="dashboard-subtitle">
-              {orders === null
-                ? "Loading your orders..."
-                : `${openCount} open of ${orders.length} orders for ${shopLabel}.`}
-            </p>
-          </div>
+      <article className="panel glass">
+        <div className="panel-head">
+          <h2>New order</h2>
           <button
-            className="secondary-link logout-button"
             type="button"
+            className="order-filter"
             onClick={() => load(user.shopSlug)}
           >
             Refresh
           </button>
-        </header>
-
-        <div className="order-filters" role="group" aria-label="Filter by status">
-          {FILTERS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={filter === item ? "order-filter order-filter-active" : "order-filter"}
-              onClick={() => setFilter(item)}
-            >
-              {item === "ALL" ? "All" : item.charAt(0) + item.slice(1).toLowerCase()}
-            </button>
-          ))}
         </div>
+        <form onSubmit={create}>
+          <div className="module-form">
+            <label>
+              Customer name
+              <input
+                required
+                value={customer.name}
+                onChange={(e) => setCustomer({ ...customer, name: e.target.value })}
+                placeholder="Priya Sharma"
+              />
+            </label>
+            <label>
+              Customer phone
+              <input
+                inputMode="tel"
+                value={customer.phone}
+                onChange={(e) =>
+                  setCustomer({ ...customer, phone: e.target.value })
+                }
+                placeholder="9810012345"
+              />
+            </label>
+          </div>
+          <CartPicker products={products} cart={cart} onChange={setCart} />
+          <button
+            className="cta-link"
+            type="submit"
+            disabled={creating || cart.length === 0}
+          >
+            {creating ? "Creating order..." : "Create order"}
+          </button>
+        </form>
+      </article>
 
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
+      <div className="order-filters" role="group" aria-label="Filter by status">
+        {FILTERS.map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={filter === item ? "order-filter order-filter-active" : "order-filter"}
+            onClick={() => setFilter(item)}
+          >
+            {item === "ALL" ? "All" : item.charAt(0) + item.slice(1).toLowerCase()}
+          </button>
+        ))}
+      </div>
+
+      <article className="panel glass">
+        {orders === null && !error ? (
+          <p className="empty-state">Loading orders from the backend...</p>
+        ) : visible.length === 0 ? (
+          <p className="empty-state">
+            No {filter === "ALL" ? "" : `${filter.toLowerCase()} `}orders yet.
+            Create one above and it will appear here with its status.
           </p>
-        ) : null}
-
-        <article className="panel glass">
-          {orders === null && !error ? (
-            <p className="empty-state">Loading orders from the backend...</p>
-          ) : visible.length === 0 ? (
-            <p className="empty-state">
-              No {filter === "ALL" ? "" : `${filter.toLowerCase()} `}orders yet.
-              New orders will appear here with their status.
-            </p>
-          ) : (
-            <div className="order-list">
-              {visible.map((order) => {
-                const next = NEXT_STEP[order.status];
-                const canCancel =
-                  order.status === "PENDING" || order.status === "CONFIRMED";
-                return (
-                  <article className="order-card" key={order.id}>
-                    <div className="order-card-head">
-                      <div>
-                        <strong>Order #{order.orderNumber}</strong>
-                        <small>
-                          {order.customerName}
-                          {order.customerPhone ? ` · ${order.customerPhone}` : ""} ·{" "}
-                          {new Date(order.createdAt).toLocaleString("en-IN", {
-                            day: "numeric",
-                            month: "short",
-                            hour: "numeric",
-                            minute: "2-digit",
-                          })}
-                        </small>
-                      </div>
-                      <span className={`order-status order-status-${order.status.toLowerCase()}`}>
-                        {order.status}
-                      </span>
+        ) : (
+          <div className="order-list">
+            {visible.map((order) => {
+              const next = NEXT_STEP[order.status];
+              const canCancel =
+                order.status === "PENDING" || order.status === "CONFIRMED";
+              return (
+                <article className="order-card" key={order.id}>
+                  <div className="order-card-head">
+                    <div>
+                      <strong>Order #{order.orderNumber}</strong>
+                      <small>
+                        {order.customerName}
+                        {order.customerPhone ? ` · ${order.customerPhone}` : ""} ·{" "}
+                        {new Date(order.createdAt).toLocaleString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </small>
                     </div>
-                    <ul className="order-lines">
-                      {order.lines.map((line) => (
-                        <li key={line.sku}>
-                          <span>
-                            {line.productName} × {line.quantity}
-                          </span>
-                          <span>{formatPaise(line.lineTotalPaise)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="order-card-foot">
-                      <strong>{formatPaise(order.totalPaise)}</strong>
-                      <span className="order-actions">
-                        {canCancel ? (
-                          <button
-                            type="button"
-                            className="order-cancel"
-                            disabled={busyId === order.id}
-                            onClick={() => move(order, "CANCELLED")}
-                          >
-                            Cancel
-                          </button>
-                        ) : null}
-                        {next ? (
-                          <button
-                            type="button"
-                            className="order-next"
-                            disabled={busyId === order.id}
-                            onClick={() => move(order, next.status)}
-                          >
-                            {busyId === order.id ? "Saving..." : next.label}
-                          </button>
-                        ) : null}
-                      </span>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </article>
-      </section>
-    </div>
+                    <span className={`order-status order-status-${order.status.toLowerCase()}`}>
+                      {order.status}
+                    </span>
+                  </div>
+                  <ul className="order-lines">
+                    {order.lines.map((line) => (
+                      <li key={line.sku}>
+                        <span>
+                          {line.productName} × {line.quantity}
+                        </span>
+                        <span>{formatPaise(line.lineTotalPaise)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="order-card-foot">
+                    <strong>{formatPaise(order.totalPaise)}</strong>
+                    <span className="order-actions">
+                      {canCancel && (
+                        <button
+                          type="button"
+                          className="order-cancel"
+                          disabled={busyId === order.id}
+                          onClick={() => move(order, "CANCELLED")}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      {next && (
+                        <button
+                          type="button"
+                          className="order-next"
+                          disabled={busyId === order.id}
+                          onClick={() => move(order, next.status)}
+                        >
+                          {busyId === order.id ? "Saving..." : next.label}
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </article>
+    </DashboardShell>
   );
 }

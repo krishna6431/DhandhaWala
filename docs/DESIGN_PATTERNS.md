@@ -26,6 +26,9 @@ that owns its rule beats a class hierarchy nobody needs yet.
 | Verified-email signup | Shared pending-signup hand-off | `PendingSignupService` for Google and email OTP | New login provider proves email, reuses shop-completion flow |
 | Retried creates | Claim-first idempotency | `IdempotencyService.execute` with `(shop, operation, key)` unique constraint and SHA-256 payload fingerprint; order creation is the first adopter | New endpoint = one `IdempotencyOperation` constant + one `execute(...)` call; replay returns the stored result, changed payload conflicts 409 |
 
+| Public storefront | Separate read model | `GET /api/shops/{slug}/storefront` returns name, price, in-stock only | Customer view never reuses the authenticated product DTO, so stock counts and UPI stay private |
+| Dashboard pages | Shared shell + typed API client | `dashboard/shell.tsx` owns login guard, nav, logout; `lib/api.ts` owns every endpoint and type; `dashboard/cart.tsx` shared by billing and orders | New module = one nav entry, one page, typed functions in `api.ts` |
+
 ## Rules for new slices
 
 1. Money is paise in a `long`, formatted only at display. Never float.

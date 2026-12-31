@@ -13,8 +13,8 @@ const modules: {
   },
   {
     icon: "billing",
-    title: "Billing and GST invoices",
-    text: "Fast POS billing with GST-ready invoices, UPI payments, and udhaar recorded against the customer.",
+    title: "Billing",
+    text: "Fast POS billing with cash, UPI and udhaar, and stock that moves with every bill.",
   },
   {
     icon: "orders",
@@ -33,7 +33,7 @@ const modules: {
   },
   {
     icon: "ai",
-    title: "AI product listings",
+    title: "AI product listings (coming soon)",
     text: "Photo in, listing out. AI writes titles and descriptions, reads receipts, and drafts customer replies.",
   },
 ];
@@ -44,10 +44,10 @@ const previewRows: {
   text: string;
   tag: string;
 }[] = [
-  { icon: "billing", title: "POS billing", text: "GST invoice, UPI and udhaar in one bill", tag: "Billing" },
+  { icon: "billing", title: "POS billing", text: "Cash, UPI and udhaar in one bill", tag: "Billing" },
   { icon: "inventory", title: "Stock watch", text: "Low-stock items flagged before they finish", tag: "Inventory" },
   { icon: "orders", title: "Order inbox", text: "Instagram, WhatsApp and walk-in together", tag: "Orders" },
-  { icon: "ai", title: "AI assistant", text: "Listings, receipts and replies drafted for you", tag: "AI" },
+  { icon: "ai", title: "AI assistant", text: "Listings, receipts and replies - coming soon", tag: "AI" },
 ];
 
 const steps = [
@@ -107,7 +107,7 @@ export default function Home() {
           </div>
           <ul className="hero-chips">
             <li>
-              <strong>GST</strong> invoices
+              <strong>POS</strong> billing
             </li>
             <li>
               <strong>UPI</strong> + udhaar khata
@@ -116,7 +116,7 @@ export default function Home() {
               <strong>Instagram</strong> storefront link
             </li>
             <li>
-              <strong>AI</strong> listings and replies
+              <strong>Udhaar</strong> digital khata
             </li>
           </ul>
         </div>
