@@ -28,6 +28,13 @@ server:
   port: ${PORT:8080}
 
 management:
+  health:
+    # SMTP is optional until Krishna adds the Render keys; without this
+    # the mail contributor reports DOWN and aggregate health looks
+    # broken while the app is fine. OTP availability is reported
+    # honestly by /api/auth/config and send failures return 503.
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
