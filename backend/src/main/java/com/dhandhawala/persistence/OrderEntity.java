@@ -52,11 +52,13 @@ public class OrderEntity {
     @Column(nullable = false)
     private long totalPaise;
 
-    private long subtotalPaise;
+    // Boxed: rows written before checkout existed have NULL here, and
+    // Hibernate cannot put NULL into a primitive long when reading them.
+    private Long subtotalPaise;
 
-    private long savingsPaise;
+    private Long savingsPaise;
 
-    private long deliveryFeePaise;
+    private Long deliveryFeePaise;
 
     @Enumerated(EnumType.STRING)
     @Column(length = 16)
@@ -113,11 +115,12 @@ public class OrderEntity {
     public Order toOrder() {
         // Rows written before checkout existed have no subtotal split;
         // their total was the items total, so read it back that way.
-        long subtotal = subtotalPaise == 0 && deliveryFeePaise == 0
-                ? totalPaise : subtotalPaise;
+        long fee = deliveryFeePaise == null ? 0 : deliveryFeePaise;
+        long subtotal = subtotalPaise == null ? totalPaise - fee : subtotalPaise;
+        long savings = savingsPaise == null ? 0 : savingsPaise;
         return new Order(id, shopSlug, orderNumber, customerName, customerPhone,
                 lines.stream().map(OrderLineEntity::toOrderLine).toList(),
-                subtotal, savingsPaise, deliveryFeePaise, totalPaise,
+                subtotal, savings, fee, totalPaise,
                 paymentMethod == null ? PaymentMethod.CASH : paymentMethod,
                 deliveryAddress, note,
                 source == null ? OrderSource.DASHBOARD : source,
