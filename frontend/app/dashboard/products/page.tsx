@@ -8,6 +8,7 @@ import {
   formatPaise,
   Product,
   rupeesToPaise,
+  updateProductDetails,
 } from "../../lib/api";
 import { CheckingLogin, DashboardShell, useSession } from "../shell";
 
@@ -22,6 +23,18 @@ export default function ProductsPage() {
     price: "",
     stock: "0",
     category: "",
+    description: "",
+    unitLabel: "",
+    imageUrl: "",
+    mrp: "",
+  });
+  const [editingSku, setEditingSku] = useState("");
+  const [details, setDetails] = useState({
+    category: "",
+    description: "",
+    unitLabel: "",
+    imageUrl: "",
+    mrp: "",
   });
 
   const load = useCallback(async (shopSlug: string) => {
@@ -51,9 +64,16 @@ export default function ProductsPage() {
         pricePaise: rupeesToPaise(form.price),
         stockQuantity: Number(form.stock) || 0,
         category: form.category.trim() || undefined,
+        description: form.description.trim() || undefined,
+        unitLabel: form.unitLabel.trim() || undefined,
+        imageUrl: form.imageUrl.trim() || undefined,
+        mrpPaise: form.mrp ? rupeesToPaise(form.mrp) : undefined,
       });
       setProducts((current) => [...(current ?? []), created]);
-      setForm({ name: "", sku: "", price: "", stock: "0", category: "" });
+      setForm({
+        name: "", sku: "", price: "", stock: "0", category: "",
+        description: "", unitLabel: "", imageUrl: "", mrp: "",
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add the product.");
     } finally {
@@ -71,6 +91,37 @@ export default function ProductsPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Stock change was refused.");
+    }
+  }
+
+  function startEditing(product: Product) {
+    setEditingSku(product.sku);
+    setDetails({
+      category: product.category ?? "",
+      description: product.description ?? "",
+      unitLabel: product.unitLabel ?? "",
+      imageUrl: product.imageUrl ?? "",
+      mrp: product.mrpPaise ? String(product.mrpPaise / 100) : "",
+    });
+  }
+
+  async function saveDetails(product: Product) {
+    if (!user) return;
+    setError("");
+    try {
+      const updated = await updateProductDetails(user.shopSlug, product.sku, {
+        category: details.category.trim() || undefined,
+        description: details.description.trim() || undefined,
+        unitLabel: details.unitLabel.trim() || undefined,
+        imageUrl: details.imageUrl.trim() || undefined,
+        mrpPaise: details.mrp ? rupeesToPaise(details.mrp) : undefined,
+      });
+      setProducts((current) =>
+        (current ?? []).map((item) => (item.sku === updated.sku ? updated : item)),
+      );
+      setEditingSku("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Details could not be saved.");
     }
   }
 
@@ -140,6 +191,42 @@ export default function ProductsPage() {
               placeholder="Grocery"
             />
           </label>
+          <label>
+            Pack size (store page)
+            <input
+              value={form.unitLabel}
+              onChange={(e) => setForm({ ...form, unitLabel: e.target.value })}
+              placeholder="10 kg"
+            />
+          </label>
+          <label>
+            MRP (₹, for offer badge)
+            <input
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              type="number"
+              value={form.mrp}
+              onChange={(e) => setForm({ ...form, mrp: e.target.value })}
+              placeholder="549"
+            />
+          </label>
+          <label>
+            Photo URL (https)
+            <input
+              value={form.imageUrl}
+              onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+              placeholder="https://.../atta.jpg"
+            />
+          </label>
+          <label>
+            Description (store page)
+            <input
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Chakki fresh whole wheat atta"
+            />
+          </label>
           <button className="cta-link" type="submit" disabled={busy}>
             {busy ? "Adding..." : "Add product"}
           </button>
@@ -171,6 +258,10 @@ export default function ProductsPage() {
                       {product.sku}
                       {product.category ? ` · ${product.category}` : ""} ·{" "}
                       {formatPaise(product.pricePaise)}
+                      {product.mrpPaise && product.mrpPaise > product.pricePaise
+                        ? ` · MRP ${formatPaise(product.mrpPaise)} (${product.discountPercent}% off)`
+                        : ""}
+                      {product.imageUrl ? " · 📷 photo on store page" : ""}
                     </small>
                   </div>
                   <div className="qty-stepper">
@@ -192,6 +283,45 @@ export default function ProductsPage() {
                     </button>
                   </div>
                 </div>
+                {editingSku === product.sku ? (
+                  <div className="module-form">
+                    <label>
+                      Category
+                      <input value={details.category}
+                        onChange={(e) => setDetails({ ...details, category: e.target.value })} />
+                    </label>
+                    <label>
+                      Pack size
+                      <input value={details.unitLabel} placeholder="10 kg"
+                        onChange={(e) => setDetails({ ...details, unitLabel: e.target.value })} />
+                    </label>
+                    <label>
+                      MRP (₹)
+                      <input type="number" min="0" step="0.01" value={details.mrp}
+                        onChange={(e) => setDetails({ ...details, mrp: e.target.value })} />
+                    </label>
+                    <label>
+                      Photo URL (https)
+                      <input value={details.imageUrl} placeholder="https://.../photo.jpg"
+                        onChange={(e) => setDetails({ ...details, imageUrl: e.target.value })} />
+                    </label>
+                    <label>
+                      Description
+                      <input value={details.description}
+                        onChange={(e) => setDetails({ ...details, description: e.target.value })} />
+                    </label>
+                    <button type="button" className="cta-link" onClick={() => saveDetails(product)}>
+                      Save store details
+                    </button>
+                    <button type="button" className="order-cancel" onClick={() => setEditingSku("")}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="order-filter" onClick={() => startEditing(product)}>
+                    Edit store photo / offer
+                  </button>
+                )}
                 {product.stockQuantity <= 5 && (
                   <p className="low-stock-note">
                     {product.stockQuantity === 0

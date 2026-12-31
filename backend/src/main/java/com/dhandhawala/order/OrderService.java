@@ -5,8 +5,12 @@ import com.dhandhawala.idempotency.IdempotencyOperation;
 import com.dhandhawala.idempotency.IdempotencyService;
 import com.dhandhawala.idempotency.IdempotentResult;
 import com.dhandhawala.idempotency.RequestFingerprint;
+import com.dhandhawala.billing.PaymentMethod;
+import com.dhandhawala.customer.AdjustDueRequest;
+import com.dhandhawala.customer.CustomerService;
 import com.dhandhawala.persistence.OrderEntity;
 import com.dhandhawala.persistence.OrderRepository;
+import com.dhandhawala.product.InsufficientStockException;
 import com.dhandhawala.product.Product;
 import com.dhandhawala.product.ProductService;
 import java.time.Instant;
@@ -39,6 +43,7 @@ import org.springframework.stereotype.Service;
 public class OrderService {
 
     private final ProductService productService;
+    private final CustomerService customerService;
     private final IdempotencyService idempotencyService;
     private final Map<String, List<Order>> ordersByShop = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> nextOrderNumberByShop = new ConcurrentHashMap<>();
@@ -46,16 +51,24 @@ public class OrderService {
 
     @Autowired
     public OrderService(ProductService productService,
+                        CustomerService customerService,
                         IdempotencyService idempotencyService,
                         ObjectProvider<OrderRepository> orderRepository) {
         this.productService = productService;
+        this.customerService = customerService;
         this.idempotencyService = idempotencyService;
         this.orderRepository = orderRepository.getIfAvailable();
     }
 
     /** In-memory constructor for unit tests. */
     public OrderService(ProductService productService) {
+        this(productService, null);
+    }
+
+    /** In-memory constructor with a khata, for UDHAAR order tests. */
+    public OrderService(ProductService productService, CustomerService customerService) {
         this.productService = productService;
+        this.customerService = customerService;
         this.idempotencyService = new IdempotencyService();
         this.orderRepository = null;
     }
@@ -67,16 +80,30 @@ public class OrderService {
     public IdempotentResult<Order> createOrder(String shopSlug,
                                                CreateOrderRequest request,
                                                String idempotencyKey) {
+        return createOrder(shopSlug, request, idempotencyKey, OrderSource.DASHBOARD, null);
+    }
+
+    /**
+     * Storefront checkout enters through here with source STOREFRONT and,
+     * for UDHAAR, the khata customer the checkout resolved from the
+     * customer's phone. Same idempotency rules as the dashboard: a
+     * double-tap on Place order replays, never duplicates.
+     */
+    public IdempotentResult<Order> createOrder(String shopSlug,
+                                               CreateOrderRequest request,
+                                               String idempotencyKey,
+                                               OrderSource source,
+                                               UUID customerId) {
         Map<String, Integer> quantityBySku = mergedQuantities(request);
         // Fingerprint before any product lookup, so a replay returns the
         // original snapshot even if prices changed since the first try.
         String fingerprint = RequestFingerprint.sha256(
-                canonicalRequest(request, quantityBySku));
+                canonicalRequest(request, quantityBySku, source, customerId));
         return idempotencyService.execute(shopSlug,
                 IdempotencyOperation.CREATE_ORDER,
                 IdempotencyKey.ofNullable(idempotencyKey),
                 fingerprint,
-                () -> createOrderInternal(shopSlug, request, quantityBySku),
+                () -> createOrderInternal(shopSlug, request, quantityBySku, source, customerId),
                 Order::id,
                 orderId -> getOrder(shopSlug, orderId));
     }
@@ -95,11 +122,18 @@ public class OrderService {
      * turn a retry into a false conflict.
      */
     private String canonicalRequest(CreateOrderRequest request,
-                                    Map<String, Integer> quantityBySku) {
+                                    Map<String, Integer> quantityBySku,
+                                    OrderSource source, UUID customerId) {
         StringBuilder canonical = new StringBuilder()
                 .append(request.customerName().trim()).append('\n')
                 .append(request.customerPhone() == null
-                        ? "" : request.customerPhone().trim());
+                        ? "" : request.customerPhone().trim()).append('\n')
+                .append(source).append('\n')
+                .append(request.paymentMethodOrDefault()).append('\n')
+                .append(request.deliveryAddress() == null
+                        ? "" : request.deliveryAddress().trim()).append('\n')
+                .append(request.note() == null ? "" : request.note().trim()).append('\n')
+                .append(customerId == null ? "" : customerId);
         for (Map.Entry<String, Integer> entry
                 : new TreeMap<>(quantityBySku).entrySet()) {
             canonical.append('\n').append(entry.getKey())
@@ -109,16 +143,31 @@ public class OrderService {
     }
 
     private Order createOrderInternal(String shopSlug, CreateOrderRequest request,
-                              Map<String, Integer> quantityBySku) {
+                              Map<String, Integer> quantityBySku,
+                              OrderSource source, UUID customerId) {
         List<Order.OrderLine> lines = new ArrayList<>();
-        long totalPaise = 0;
+        long subtotalPaise = 0;
+        long savingsPaise = 0;
         for (Map.Entry<String, Integer> entry : quantityBySku.entrySet()) {
             Product product = productService.getProduct(shopSlug, entry.getKey());
+            // A customer must not check out more than the shelf holds;
+            // the dashboard may still take a pending order beyond stock
+            // and settle it at confirmation time.
+            if (source == OrderSource.STOREFRONT
+                    && entry.getValue() > product.stockQuantity()) {
+                throw new InsufficientStockException(
+                        product.sku(), product.stockQuantity(), entry.getValue());
+            }
             long lineTotalPaise = product.pricePaise() * entry.getValue();
-            totalPaise += lineTotalPaise;
+            subtotalPaise += lineTotalPaise;
+            if (product.mrpPaise() != null && product.mrpPaise() > product.pricePaise()) {
+                savingsPaise += (product.mrpPaise() - product.pricePaise()) * entry.getValue();
+            }
             lines.add(new Order.OrderLine(product.sku(), product.name(),
-                    product.pricePaise(), entry.getValue(), lineTotalPaise));
+                    product.pricePaise(), product.mrpPaise(),
+                    entry.getValue(), lineTotalPaise));
         }
+        long deliveryFeePaise = source.deliveryFeePaise(subtotalPaise);
         long orderNumber = orderRepository != null
                 ? orderRepository.maxOrderNumber(shopSlug) + 1
                 : nextOrderNumberByShop.computeIfAbsent(shopSlug, slug -> new AtomicLong())
@@ -127,7 +176,11 @@ public class OrderService {
         Order order = new Order(UUID.randomUUID(), shopSlug, orderNumber,
                 request.customerName().trim(),
                 request.customerPhone() == null ? null : request.customerPhone().trim(),
-                List.copyOf(lines), totalPaise, OrderStatus.PENDING, now, now);
+                List.copyOf(lines), subtotalPaise, savingsPaise, deliveryFeePaise,
+                subtotalPaise + deliveryFeePaise,
+                request.paymentMethodOrDefault(),
+                trimOrNull(request.deliveryAddress()), trimOrNull(request.note()),
+                source, customerId, OrderStatus.PENDING, now, now);
         save(order);
         return order;
     }
@@ -171,10 +224,49 @@ public class OrderService {
             }
             throw failure;
         }
+        // UDHAAR money moves with stock, on confirmation: the due posts
+        // to the khata only once the shop accepts the order, and
+        // cancelling a confirmed order reverses it with a PAYMENT entry
+        // so the ledger stays append-only and auditable.
+        if (next == OrderStatus.CONFIRMED) {
+            postUdhaarDue(shopSlug, current);
+        }
         if (next == OrderStatus.CANCELLED && current.status() == OrderStatus.CONFIRMED) {
             restoreStock(shopSlug, current);
+            reverseUdhaarDue(shopSlug, current);
         }
         return updated;
+    }
+
+    private boolean isUdhaar(Order order) {
+        return order.paymentMethod() == PaymentMethod.UDHAAR
+                && order.customerId() != null && customerService != null;
+    }
+
+    private void postUdhaarDue(String shopSlug, Order order) {
+        if (isUdhaar(order)) {
+            customerService.addDue(shopSlug, order.customerId(), new AdjustDueRequest(
+                    order.totalPaise(), "Order #" + order.orderNumber()));
+        }
+    }
+
+    private void reverseUdhaarDue(String shopSlug, Order order) {
+        if (!isUdhaar(order)) {
+            return;
+        }
+        try {
+            customerService.recordPayment(shopSlug, order.customerId(),
+                    new AdjustDueRequest(order.totalPaise(),
+                            "Order #" + order.orderNumber() + " cancelled"));
+        } catch (RuntimeException alreadySettled) {
+            // The customer may have paid part of the due already; the
+            // cancellation still stands and the shopkeeper settles the
+            // remainder from the khata page.
+        }
+    }
+
+    private static String trimOrNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private void deductStock(String shopSlug, Order order) {

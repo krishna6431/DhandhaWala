@@ -192,10 +192,19 @@ export type ShopOrder = {
     sku: string;
     productName: string;
     unitPricePaise: number;
+    mrpPaise: number | null;
     quantity: number;
     lineTotalPaise: number;
   }[];
+  subtotalPaise: number;
+  savingsPaise: number;
+  deliveryFeePaise: number;
   totalPaise: number;
+  paymentMethod: PaymentMethod;
+  deliveryAddress: string | null;
+  note: string | null;
+  source: "DASHBOARD" | "STOREFRONT";
+  customerId: string | null;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
@@ -243,8 +252,22 @@ export type Product = {
   pricePaise: number;
   stockQuantity: number;
   category: string | null;
+  description: string | null;
+  unitLabel: string | null;
+  imageUrl: string | null;
+  mrpPaise: number | null;
+  discountPercent: number;
   active: boolean;
   createdAt: string;
+};
+
+/** Storefront presentation fields the shopkeeper can set per product. */
+export type ProductDetails = {
+  category?: string;
+  description?: string;
+  unitLabel?: string;
+  imageUrl?: string;
+  mrpPaise?: number;
 };
 
 const shopPath = (shopSlug: string) =>
@@ -256,7 +279,12 @@ export function fetchProducts(shopSlug: string): Promise<Product[]> {
 
 export function createProduct(
   shopSlug: string,
-  input: { name: string; sku: string; pricePaise: number; stockQuantity: number; category?: string },
+  input: {
+    name: string;
+    sku: string;
+    pricePaise: number;
+    stockQuantity: number;
+  } & ProductDetails,
 ): Promise<Product> {
   return apiFetch<Product>(`${shopPath(shopSlug)}/products`, {
     method: "POST",
@@ -281,7 +309,13 @@ export type Bill = {
   id: string;
   shopSlug: string;
   billNumber: number;
-  lines: ShopOrder["lines"];
+  lines: {
+    sku: string;
+    productName: string;
+    unitPricePaise: number;
+    quantity: number;
+    lineTotalPaise: number;
+  }[];
   totalPaise: number;
   paymentMethod: PaymentMethod;
   /** Set on UDHAAR bills; the total is posted to this customer's khata. */
@@ -399,6 +433,30 @@ export function createStaff(input: {
   });
 }
 
+export function updateProductDetails(
+  shopSlug: string,
+  sku: string,
+  input: ProductDetails,
+): Promise<Product> {
+  return apiFetch<Product>(
+    `${shopPath(shopSlug)}/products/${encodeURIComponent(sku)}/details`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  );
+}
+
+export type StorefrontProduct = {
+  sku: string;
+  name: string;
+  pricePaise: number;
+  mrpPaise: number | null;
+  discountPercent: number;
+  category: string | null;
+  description: string | null;
+  unitLabel: string | null;
+  imageUrl: string | null;
+  inStock: boolean;
+};
+
 export type Storefront = {
   shop: {
     name: string;
@@ -407,16 +465,44 @@ export type Storefront = {
     city: string;
     slug: string;
   };
-  products: {
-    sku: string;
-    name: string;
-    pricePaise: number;
-    category: string | null;
-    inStock: boolean;
-  }[];
+  /** Payee UPI id for checkout, null when the shop has not set one. */
+  upiId: string | null;
+  freeDeliveryAbovePaise: number;
+  deliveryFeePaise: number;
+  products: StorefrontProduct[];
 };
 
 /** Public catalog - no login, safe to share on WhatsApp/Instagram. */
 export function fetchStorefront(slug: string): Promise<Storefront> {
   return apiFetch<Storefront>(`${shopPath(slug)}/storefront`);
+}
+
+export type CheckoutResult = {
+  order: ShopOrder;
+  upiPayUrl: string | null;
+  paymentInstruction: string;
+};
+
+/**
+ * Places a storefront order. One idempotency key per checkout attempt,
+ * resent on retry, so a double-tap replays the same order. Payment is
+ * UPI link / cash on delivery / udhaar khata - no gateway involved.
+ */
+export function checkoutStorefront(
+  slug: string,
+  input: {
+    customerName: string;
+    customerPhone: string;
+    items: { sku: string; quantity: number }[];
+    paymentMethod: PaymentMethod;
+    deliveryAddress?: string;
+    note?: string;
+  },
+  idempotencyKey: string,
+): Promise<CheckoutResult> {
+  return apiFetch<CheckoutResult>(`${shopPath(slug)}/storefront/checkout`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
 }

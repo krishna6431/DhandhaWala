@@ -1,6 +1,8 @@
 package com.dhandhawala.persistence;
 
 import com.dhandhawala.order.Order;
+import com.dhandhawala.billing.PaymentMethod;
+import com.dhandhawala.order.OrderSource;
 import com.dhandhawala.order.OrderStatus;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -50,6 +52,28 @@ public class OrderEntity {
     @Column(nullable = false)
     private long totalPaise;
 
+    private long subtotalPaise;
+
+    private long savingsPaise;
+
+    private long deliveryFeePaise;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private PaymentMethod paymentMethod;
+
+    @Column(length = 400)
+    private String deliveryAddress;
+
+    @Column(length = 300)
+    private String note;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private OrderSource source;
+
+    private UUID customerId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private OrderStatus status;
@@ -72,6 +96,14 @@ public class OrderEntity {
         entity.customerPhone = order.customerPhone();
         entity.lines = order.lines().stream().map(OrderLineEntity::from).toList();
         entity.totalPaise = order.totalPaise();
+        entity.subtotalPaise = order.subtotalPaise();
+        entity.savingsPaise = order.savingsPaise();
+        entity.deliveryFeePaise = order.deliveryFeePaise();
+        entity.paymentMethod = order.paymentMethod();
+        entity.deliveryAddress = order.deliveryAddress();
+        entity.note = order.note();
+        entity.source = order.source();
+        entity.customerId = order.customerId();
         entity.status = order.status();
         entity.createdAt = order.createdAt();
         entity.updatedAt = order.updatedAt();
@@ -79,8 +111,16 @@ public class OrderEntity {
     }
 
     public Order toOrder() {
+        // Rows written before checkout existed have no subtotal split;
+        // their total was the items total, so read it back that way.
+        long subtotal = subtotalPaise == 0 && deliveryFeePaise == 0
+                ? totalPaise : subtotalPaise;
         return new Order(id, shopSlug, orderNumber, customerName, customerPhone,
                 lines.stream().map(OrderLineEntity::toOrderLine).toList(),
-                totalPaise, status, createdAt, updatedAt);
+                subtotal, savingsPaise, deliveryFeePaise, totalPaise,
+                paymentMethod == null ? PaymentMethod.CASH : paymentMethod,
+                deliveryAddress, note,
+                source == null ? OrderSource.DASHBOARD : source,
+                customerId, status, createdAt, updatedAt);
     }
 }

@@ -13,7 +13,7 @@ public record ShopResponse(
         String storefrontUrl,
         Instant createdAt) {
 
-    static ShopResponse from(Shop shop) {
+    public static ShopResponse from(Shop shop) {
         return new ShopResponse(
                 shop.id(),
                 shop.name(),

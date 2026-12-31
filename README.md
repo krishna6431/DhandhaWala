@@ -12,7 +12,7 @@ AI features (photo-to-product listings, receipt scanning, reorder predictions, c
 - Backend (Render): https://dhandhawala-backend.onrender.com
 - Health check: https://dhandhawala-backend.onrender.com/api/health
 - Dashboard modules: inventory (`/dashboard/products`), billing (`/dashboard/billing`), orders (`/dashboard/orders`), customers and udhaar (`/dashboard/customers`), staff (`/dashboard/staff`)
-- Public storefront per shop: `https://dhandhawala.vercel.app/shop/{slug}` - catalog and prices, no login
+- Public store page per shop: `https://dhandhawala.vercel.app/shop/{slug}` - Blinkit-style catalog with photos, MRP offers, search, categories, cart and checkout (UPI link, cash on delivery, udhaar khata), no login. Demo: https://dhandhawala.vercel.app/shop/demo-kirana-store
 
 The backend sleeps when idle on the current hosting tier, so the first request can take about a minute to wake it.
 

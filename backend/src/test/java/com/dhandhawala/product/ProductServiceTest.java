@@ -97,4 +97,23 @@ class ProductServiceTest {
                 "no-such-shop",
                 new CreateProductRequest("Atta 10kg", "ATTA-10", 54900, 25, "Grocery")));
     }
+
+    @Test
+    void storefrontDetailsCarryOfferAndRejectFakeOffers() {
+        Product product = productService.createProduct("sharma-kirana-store",
+                new CreateProductRequest("Atta 10kg", "ATTA-10", 49900, 25, "Grocery",
+                        "Chakki fresh", "10 kg", "https://example.com/atta.png", 54900L));
+        assertEquals(9, product.discountPercent());
+
+        Product updated = productService.updateDetails("sharma-kirana-store", "ATTA-10",
+                new UpdateProductDetailsRequest("Grocery", "Stone ground", "10 kg",
+                        "https://example.com/atta2.png", 59900L));
+        assertEquals(17, updated.discountPercent());
+        assertEquals(25, updated.stockQuantity());
+
+        assertThrows(IllegalArgumentException.class, () ->
+                productService.updateDetails("sharma-kirana-store", "ATTA-10",
+                        new UpdateProductDetailsRequest("Grocery", null, null,
+                                "javascript:alert(1)", 40000L)));
+    }
 }

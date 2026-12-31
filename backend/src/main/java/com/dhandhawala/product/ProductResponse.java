@@ -11,6 +11,11 @@ public record ProductResponse(
         long pricePaise,
         int stockQuantity,
         String category,
+        String description,
+        String unitLabel,
+        String imageUrl,
+        Long mrpPaise,
+        int discountPercent,
         boolean active,
         Instant createdAt) {
 
@@ -23,6 +28,11 @@ public record ProductResponse(
                 product.pricePaise(),
                 product.stockQuantity(),
                 product.category(),
+                product.description(),
+                product.unitLabel(),
+                product.imageUrl(),
+                product.mrpPaise(),
+                product.discountPercent(),
                 product.active(),
                 product.createdAt());
     }

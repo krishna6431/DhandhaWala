@@ -35,6 +35,15 @@ public class ProductController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ProductResponse.from(product));
     }
 
+    @RequirePermission(Permission.MANAGE_PRODUCTS)
+    @PatchMapping("/{sku}/details")
+    public ProductResponse updateDetails(
+            @PathVariable String slug,
+            @PathVariable String sku,
+            @Valid @RequestBody UpdateProductDetailsRequest request) {
+        return ProductResponse.from(productService.updateDetails(slug, sku, request));
+    }
+
     @RequirePermission(Permission.VIEW_PRODUCTS)
     @GetMapping
     public List<ProductResponse> listProducts(@PathVariable String slug) {

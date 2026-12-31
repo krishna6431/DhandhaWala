@@ -39,6 +39,17 @@ public class ProductEntity {
 
     private String category;
 
+    @Column(length = 600)
+    private String description;
+
+    @Column(length = 40)
+    private String unitLabel;
+
+    @Column(length = 500)
+    private String imageUrl;
+
+    private Long mrpPaise;
+
     @Column(nullable = false)
     private boolean active;
 
@@ -57,6 +68,10 @@ public class ProductEntity {
         entity.pricePaise = product.pricePaise();
         entity.stockQuantity = product.stockQuantity();
         entity.category = product.category();
+        entity.description = product.description();
+        entity.unitLabel = product.unitLabel();
+        entity.imageUrl = product.imageUrl();
+        entity.mrpPaise = product.mrpPaise();
         entity.active = product.active();
         entity.createdAt = product.createdAt();
         return entity;
@@ -64,6 +79,6 @@ public class ProductEntity {
 
     public Product toProduct() {
         return new Product(id, shopSlug, name, sku, pricePaise, stockQuantity,
-                category, active, createdAt);
+                category, description, unitLabel, imageUrl, mrpPaise, active, createdAt);
     }
 }

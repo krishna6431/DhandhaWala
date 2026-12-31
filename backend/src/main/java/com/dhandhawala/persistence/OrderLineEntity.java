@@ -23,6 +23,8 @@ public class OrderLineEntity {
     @Column(nullable = false)
     private long unitPricePaise;
 
+    private Long mrpPaise;
+
     @Column(nullable = false)
     private int quantity;
 
@@ -38,12 +40,13 @@ public class OrderLineEntity {
         entity.sku = line.sku();
         entity.productName = line.productName();
         entity.unitPricePaise = line.unitPricePaise();
+        entity.mrpPaise = line.mrpPaise();
         entity.quantity = line.quantity();
         entity.lineTotalPaise = line.lineTotalPaise();
         return entity;
     }
 
     public Order.OrderLine toOrderLine() {
-        return new Order.OrderLine(sku, productName, unitPricePaise, quantity, lineTotalPaise);
+        return new Order.OrderLine(sku, productName, unitPricePaise, mrpPaise, quantity, lineTotalPaise);
     }
 }

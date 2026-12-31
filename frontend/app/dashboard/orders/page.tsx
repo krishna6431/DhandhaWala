@@ -239,6 +239,15 @@ export default function OrdersPage() {
                       {order.status}
                     </span>
                   </div>
+                  <small>
+                    {order.source === "STOREFRONT" ? "🛒 Store page" : "Dashboard"} ·{" "}
+                    {order.paymentMethod}
+                    {order.deliveryFeePaise > 0
+                      ? ` · delivery ${formatPaise(order.deliveryFeePaise)}`
+                      : ""}
+                    {order.deliveryAddress ? ` · 📍 ${order.deliveryAddress}` : ""}
+                    {order.note ? ` · 📝 ${order.note}` : ""}
+                  </small>
                   <ul className="order-lines">
                     {order.lines.map((line) => (
                       <li key={line.sku}>

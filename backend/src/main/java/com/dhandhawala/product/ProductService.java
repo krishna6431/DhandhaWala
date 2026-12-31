@@ -46,9 +46,12 @@ public class ProductService {
     public Product createProduct(String shopSlug, CreateProductRequest request) {
         requireShop(shopSlug);
         String sku = normalizeSku(request.sku());
+        validateDetails(request.pricePaise(), request.imageUrl(), request.mrpPaise());
         Product product = new Product(UUID.randomUUID(), shopSlug, request.name().trim(), sku,
                 request.pricePaise(), request.stockQuantity(),
-                request.category() == null ? null : request.category().trim(), true, Instant.now());
+                trimOrNull(request.category()), trimOrNull(request.description()),
+                trimOrNull(request.unitLabel()), trimOrNull(request.imageUrl()),
+                request.mrpPaise(), true, Instant.now());
         if (productRepository != null) {
             if (productRepository.existsByShopSlugAndSku(shopSlug, sku)) {
                 throw new DuplicateSkuException(shopSlug, sku);
@@ -140,6 +143,46 @@ public class ProductService {
                 .filter(p -> p.shopSlug().equals(shopSlug))
                 .sorted(Comparator.comparing(Product::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
+    }
+
+    /**
+     * Sets the storefront presentation (photo, details, pack size, MRP)
+     * on an existing product without touching price or stock, so a
+     * shopkeeper can dress up the catalog after creating it.
+     */
+    public Product updateDetails(String shopSlug, String sku,
+                                 UpdateProductDetailsRequest request) {
+        Product current = getProduct(shopSlug, sku);
+        validateDetails(current.pricePaise(), request.imageUrl(), request.mrpPaise());
+        Product updated = current.withDetails(
+                trimOrNull(request.category()), trimOrNull(request.description()),
+                trimOrNull(request.unitLabel()), trimOrNull(request.imageUrl()),
+                request.mrpPaise());
+        if (productRepository != null) {
+            productRepository.save(ProductEntity.from(updated));
+        } else {
+            productsByShopAndSku.put(key(shopSlug, updated.sku()), updated);
+        }
+        return updated;
+    }
+
+    /**
+     * An offer must be real (MRP at or above the selling price) and a
+     * photo must be an https URL the customer's browser can load; a
+     * javascript: or data: URL on a public page would be an XSS hole.
+     */
+    private static void validateDetails(long pricePaise, String imageUrl, Long mrpPaise) {
+        if (mrpPaise != null && mrpPaise < pricePaise) {
+            throw new IllegalArgumentException("MRP must not be below the selling price");
+        }
+        if (imageUrl != null && !imageUrl.isBlank()
+                && !imageUrl.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
+            throw new IllegalArgumentException("Product photo must be an https image URL");
+        }
+    }
+
+    private static String trimOrNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private void requireShop(String shopSlug) {

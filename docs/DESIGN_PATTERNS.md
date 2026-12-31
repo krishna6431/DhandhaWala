@@ -27,7 +27,10 @@ that owns its rule beats a class hierarchy nobody needs yet.
 | Verified-email signup | Shared pending-signup hand-off | `PendingSignupService` for Google and email OTP | New login provider proves email, reuses shop-completion flow |
 | Retried creates | Claim-first idempotency | `IdempotencyService.execute` with `(shop, operation, key)` unique constraint and SHA-256 payload fingerprint; order creation is the first adopter | New endpoint = one `IdempotencyOperation` constant + one `execute(...)` call; replay returns the stored result, changed payload conflicts 409 |
 
-| Public storefront | Separate read model | `GET /api/shops/{slug}/storefront` returns name, price, in-stock only | Customer view never reuses the authenticated product DTO, so stock counts and UPI stay private |
+| Public storefront | Separate read model | `GET /api/shops/{slug}/storefront` returns photo, details, pack size, price, MRP offer and in-stock, never exact stock counts | Customer view never reuses the authenticated product DTO; the shop UPI id is shown on purpose as the payee address, like a counter QR |
+| Store checkout | Same order aggregate, source-owned pricing | `POST /api/shops/{slug}/storefront/checkout` creates a PENDING order with payment method, address and note; `OrderSource.deliveryFeePaise` owns the delivery rule (dashboard free, storefront free above ₹499 else ₹25) | New channel = new `OrderSource` constant; per-shop delivery settings replace the constants later |
+| Offer badge | Derived value | `Product.discountPercent()` computes from price and MRP, never stored | Badge can never disagree with prices |
+| Udhaar checkout | Ledger on confirmation | Checkout resolves the khata customer by phone (`findOrCreateCustomer`); the DUE posts when the shop confirms, with stock, and a cancelled confirmed order reverses it with a PAYMENT entry | Same append-only khata as UDHAAR bills |
 | Dashboard pages | Shared shell + typed API client | `dashboard/shell.tsx` owns login guard, nav, logout; `lib/api.ts` owns every endpoint and type; `dashboard/cart.tsx` shared by billing and orders | New module = one nav entry, one page, typed functions in `api.ts` |
 
 ## Rules for new slices

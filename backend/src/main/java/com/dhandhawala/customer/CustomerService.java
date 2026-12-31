@@ -82,6 +82,30 @@ public class CustomerService {
         return customer;
     }
 
+    /**
+     * Storefront checkout identity: the phone number is the account.
+     * A returning customer is matched by normalized phone inside this
+     * shop; a new one joins the khata with no opening due. Used for
+     * UDHAAR checkout, where the order must name who owes the money.
+     */
+    public Customer findOrCreateCustomer(String shopSlug, String name, String phone) {
+        String normalized = normalizePhone(phone);
+        return listCustomers(shopSlug, false).stream()
+                .filter(customer -> customer.phone().equals(normalized))
+                .findFirst()
+                .orElseGet(() -> {
+                    try {
+                        return createCustomer(shopSlug,
+                                new CreateCustomerRequest(name, normalized, 0));
+                    } catch (DuplicateCustomerPhoneException race) {
+                        return listCustomers(shopSlug, false).stream()
+                                .filter(customer -> customer.phone().equals(normalized))
+                                .findFirst()
+                                .orElseThrow(() -> race);
+                    }
+                });
+    }
+
     public List<Customer> listCustomers(String shopSlug, boolean onlyWithDues) {
         requireShop(shopSlug);
         if (customerRepository != null) {
