@@ -17,6 +17,10 @@ import com.dhandhawala.shop.ShopService;
 import com.dhandhawala.shop.ShopType;
 import java.util.List;
 import java.util.UUID;
+import com.dhandhawala.idempotency.IdempotencyConflictException;
+import com.dhandhawala.idempotency.IdempotentResult;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -144,4 +148,56 @@ class BillServiceTest {
         assertEquals(0, customerService.listDueEntries(
                 "sharma-kirana-store", priya.id()).size());
     }
+
+    @Test
+    void sameKeyAndPayloadReplaysBillWithoutMovingStockTwice() {
+        CreateBillRequest request = new CreateBillRequest(
+                List.of(new CreateBillRequest.BillItemRequest("ATTA-10", 1)),
+                PaymentMethod.CASH);
+
+        IdempotentResult<Bill> first = billService.createBill(
+                "sharma-kirana-store", request, "bill-key-1");
+        IdempotentResult<Bill> retry = billService.createBill(
+                "sharma-kirana-store", request, "bill-key-1");
+
+        assertFalse(first.replayed());
+        assertTrue(retry.replayed());
+        assertEquals(first.value().id(), retry.value().id());
+        assertEquals(1, billService.listBills("sharma-kirana-store").size());
+        assertEquals(24, productService.getProduct(
+                "sharma-kirana-store", "ATTA-10").stockQuantity());
+    }
+
+    @Test
+    void udhaarBillRetryPostsKhataDueOnlyOnce() {
+        Customer priya = createPriya(0);
+        CreateBillRequest request = new CreateBillRequest(
+                List.of(new CreateBillRequest.BillItemRequest("SUGAR-1", 2)),
+                PaymentMethod.UDHAAR, priya.id());
+
+        billService.createBill("sharma-kirana-store", request, "bill-key-2");
+        IdempotentResult<Bill> retry = billService.createBill(
+                "sharma-kirana-store", request, "bill-key-2");
+
+        assertTrue(retry.replayed());
+        assertEquals(9000, customerService.getCustomer(
+                "sharma-kirana-store", priya.id()).outstandingDuePaise());
+        assertEquals(1, customerService.listDueEntries(
+                "sharma-kirana-store", priya.id()).size());
+    }
+
+    @Test
+    void sameKeyWithChangedCartConflicts() {
+        billService.createBill("sharma-kirana-store", new CreateBillRequest(
+                List.of(new CreateBillRequest.BillItemRequest("ATTA-10", 1)),
+                PaymentMethod.CASH), "bill-key-3");
+
+        assertThrows(IdempotencyConflictException.class, () ->
+                billService.createBill("sharma-kirana-store", new CreateBillRequest(
+                        List.of(new CreateBillRequest.BillItemRequest("ATTA-10", 2)),
+                        PaymentMethod.CASH), "bill-key-3"));
+        assertEquals(24, productService.getProduct(
+                "sharma-kirana-store", "ATTA-10").stockQuantity());
+    }
+
 }

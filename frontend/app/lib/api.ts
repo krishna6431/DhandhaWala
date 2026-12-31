@@ -327,14 +327,22 @@ export function fetchBills(shopSlug: string): Promise<Bill[]> {
   return apiFetch<Bill[]>(`${shopPath(shopSlug)}/bills`);
 }
 
+/**
+ * Creates a bill with an idempotency key: one UUID per billing
+ * attempt, resent unchanged on retry, so the backend replays the
+ * original bill instead of deducting stock or posting the udhaar
+ * khata due twice.
+ */
 export function createBill(
   shopSlug: string,
   items: { sku: string; quantity: number }[],
   paymentMethod: PaymentMethod,
-  customerId?: string,
+  customerId: string | undefined,
+  idempotencyKey: string,
 ): Promise<Bill> {
   return apiFetch<Bill>(`${shopPath(shopSlug)}/bills`, {
     method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify({ items, paymentMethod, customerId }),
   });
 }
@@ -408,17 +416,86 @@ export function fetchDueEntries(
   return apiFetch<DueEntry[]>(`${shopPath(shopSlug)}/customers/${customerId}/dues`);
 }
 
-/** kind "dues" adds udhaar, "payments" records money received. */
+/**
+ * kind "dues" adds udhaar, "payments" records money received.
+ * Payments carry an idempotency key (one UUID per attempt, kept
+ * across retries) so a double-tap cannot reduce the balance twice.
+ */
 export function adjustDue(
   shopSlug: string,
   customerId: string,
   kind: "dues" | "payments",
   amountPaise: number,
   note?: string,
+  idempotencyKey?: string,
 ): Promise<DueEntry> {
   return apiFetch<DueEntry>(
     `${shopPath(shopSlug)}/customers/${customerId}/${kind}`,
-    { method: "POST", body: JSON.stringify({ amountPaise, note }) },
+    {
+      method: "POST",
+      headers: idempotencyKey
+        ? { "Idempotency-Key": idempotencyKey }
+        : undefined,
+      body: JSON.stringify({ amountPaise, note }),
+    },
+  );
+}
+
+/**
+ * WhatsApp dues reminder link for one customer, or null when there
+ * is nothing to remind about. The shopkeeper taps it and WhatsApp
+ * opens with the message prefilled - nothing is sent server-side,
+ * and the shopkeeper can edit before sending. Indian numbers are
+ * normalized to the 91 country code wa.me expects.
+ */
+export function whatsappDueReminderUrl(
+  customer: Customer,
+  shopName: string,
+): string | null {
+  if (customer.outstandingDuePaise <= 0) return null;
+  let digits = customer.phone.replace(/[^0-9]/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 10 && /^[6-9]/.test(digits)) {
+    digits = `91${digits}`;
+  }
+  if (!/^91[6-9][0-9]{9}$/.test(digits)) return null;
+  const message =
+    `Namaste ${customer.name} ji, this is a gentle reminder from ` +
+    `${shopName}. Your outstanding udhaar balance is ` +
+    `${formatPaise(customer.outstandingDuePaise)}. ` +
+    `Please pay at your convenience. Thank you!`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+export type SmartListingSuggestion = {
+  description: string;
+  category: string;
+  unitLabel: string;
+  tags: string[];
+  offerText: string;
+  /** Which generator answered, shown honestly in the UI. */
+  provider: string;
+};
+
+/**
+ * Asks the backend for editable store-page copy from the product
+ * name. The suggestion never saves anything; the shopkeeper edits
+ * the fields and saves through the normal product APIs.
+ */
+export function fetchSmartListing(
+  shopSlug: string,
+  input: {
+    name: string;
+    pricePaise?: number;
+    unitLabel?: string;
+    category?: string;
+  },
+): Promise<SmartListingSuggestion> {
+  return apiFetch<SmartListingSuggestion>(
+    `${shopPath(shopSlug)}/products/smart-listing`,
+    { method: "POST", body: JSON.stringify(input) },
   );
 }
 

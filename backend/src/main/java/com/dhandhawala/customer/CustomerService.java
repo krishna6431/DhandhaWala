@@ -4,6 +4,11 @@ import com.dhandhawala.persistence.CustomerDueEntryEntity;
 import com.dhandhawala.persistence.CustomerDueEntryRepository;
 import com.dhandhawala.persistence.CustomerEntity;
 import com.dhandhawala.persistence.CustomerRepository;
+import com.dhandhawala.idempotency.IdempotencyKey;
+import com.dhandhawala.idempotency.IdempotencyOperation;
+import com.dhandhawala.idempotency.IdempotencyService;
+import com.dhandhawala.idempotency.IdempotentResult;
+import com.dhandhawala.idempotency.RequestFingerprint;
 import com.dhandhawala.shop.ShopNotFoundException;
 import com.dhandhawala.shop.ShopService;
 import java.time.Instant;
@@ -30,6 +35,7 @@ import org.springframework.stereotype.Service;
 public class CustomerService {
 
     private final ShopService shopService;
+    private final IdempotencyService idempotencyService;
     private final Map<String, Customer> customersByShopAndId = new ConcurrentHashMap<>();
     private final Map<UUID, List<CustomerDueEntry>> entriesByCustomer = new ConcurrentHashMap<>();
     private final CustomerRepository customerRepository;
@@ -37,9 +43,11 @@ public class CustomerService {
 
     @Autowired
     public CustomerService(ShopService shopService,
+                           IdempotencyService idempotencyService,
                            ObjectProvider<CustomerRepository> customerRepository,
                            ObjectProvider<CustomerDueEntryRepository> entryRepository) {
         this.shopService = shopService;
+        this.idempotencyService = idempotencyService;
         this.customerRepository = customerRepository.getIfAvailable();
         this.entryRepository = entryRepository.getIfAvailable();
     }
@@ -47,6 +55,7 @@ public class CustomerService {
     /** In-memory constructor for unit tests. */
     public CustomerService(ShopService shopService) {
         this.shopService = shopService;
+        this.idempotencyService = new IdempotencyService();
         this.customerRepository = null;
         this.entryRepository = null;
     }
@@ -145,7 +154,48 @@ public class CustomerService {
 
     public CustomerDueEntry recordPayment(String shopSlug, UUID customerId,
                                           AdjustDueRequest request) {
-        return adjustDue(shopSlug, customerId, DueEntryType.PAYMENT, request);
+        return recordPayment(shopSlug, customerId, request, null).value();
+    }
+
+    /**
+     * Idempotent due payment. A double-tap or retry with the same
+     * Idempotency-Key and payload replays the first ledger entry
+     * instead of reducing the balance twice; the same key with a
+     * changed amount or note conflicts. The fingerprint names the
+     * customer too, so a key cannot replay across customers.
+     */
+    public IdempotentResult<CustomerDueEntry> recordPayment(
+            String shopSlug, UUID customerId,
+            AdjustDueRequest request, String idempotencyKey) {
+        String fingerprint = RequestFingerprint.sha256(
+                customerId + "\n" + request.amountPaise() + "\n"
+                        + (request.note() == null ? "" : request.note().trim()));
+        return idempotencyService.execute(shopSlug,
+                IdempotencyOperation.RECORD_DUE_PAYMENT,
+                IdempotencyKey.ofNullable(idempotencyKey),
+                fingerprint,
+                () -> adjustDue(shopSlug, customerId,
+                        DueEntryType.PAYMENT, request),
+                CustomerDueEntry::id,
+                entryId -> getDueEntry(shopSlug, entryId));
+    }
+
+    /** Loads a stored ledger entry for an idempotent replay. */
+    public CustomerDueEntry getDueEntry(String shopSlug, UUID entryId) {
+        if (entryRepository != null) {
+            return entryRepository.findById(entryId)
+                    .map(CustomerDueEntryEntity::toEntry)
+                    .filter(entry -> entry.shopSlug().equals(shopSlug))
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Recorded due entry " + entryId + " is missing"));
+        }
+        return entriesByCustomer.values().stream()
+                .flatMap(List::stream)
+                .filter(entry -> entry.id().equals(entryId)
+                        && entry.shopSlug().equals(shopSlug))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Recorded due entry " + entryId + " is missing"));
     }
 
     /**

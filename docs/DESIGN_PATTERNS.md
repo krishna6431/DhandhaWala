@@ -25,7 +25,9 @@ that owns its rule beats a class hierarchy nobody needs yet.
 | OTP | Clock injection | `OtpService` takes a `Clock` | Deterministic expiry tests |
 | Endpoint security | Declarative annotation + interceptor (Chain of Responsibility) | `@RequirePermission` per endpoint, `AuthInterceptor` checks token, tenant slug, RBAC | New endpoint = one annotation; new permission = enum + policy entry |
 | Verified-email signup | Shared pending-signup hand-off | `PendingSignupService` for Google and email OTP | New login provider proves email, reuses shop-completion flow |
-| Retried creates | Claim-first idempotency | `IdempotencyService.execute` with `(shop, operation, key)` unique constraint and SHA-256 payload fingerprint; order creation is the first adopter | New endpoint = one `IdempotencyOperation` constant + one `execute(...)` call; replay returns the stored result, changed payload conflicts 409 |
+| Retried creates | Claim-first idempotency | `IdempotencyService.execute` with `(shop, operation, key)` unique constraint and SHA-256 payload fingerprint; adopters: order creation, bill creation, due payments | New endpoint = one `IdempotencyOperation` constant + one `execute(...)` call; replay returns the stored result, changed payload conflicts 409 |
+| Smart listing copy | Strategy (provider) + fallback chain | `ListingSuggestionProvider` implementations ranked by priority; `LocalSmartListingProvider` is the deterministic always-on generator (category rules, pack-size extraction, copy templates), `SmartListingService` falls through to the next provider on failure | External AI provider = new implementation gated on its env keys in `isConfigured()`, higher priority; endpoint, RBAC and UI unchanged, and the response names the provider so the UI never claims an external model answered when the local one did |
+| Dues reminder | Deep link, no server send | Customers page builds a `wa.me` link with normalized Indian number and prefilled polite message (shop name + outstanding amount) only when due > 0 and the phone is usable | A server-sent reminder channel later reuses the same message template behind a sender interface; the shopkeeper stays in control of sending today |
 
 | Public storefront | Separate read model | `GET /api/shops/{slug}/storefront` returns photo, details, pack size, price, MRP offer and in-stock, never exact stock counts | Customer view never reuses the authenticated product DTO; the shop UPI id is shown on purpose as the payee address, like a counter QR |
 | Store checkout | Same order aggregate, source-owned pricing | `POST /api/shops/{slug}/storefront/checkout` creates a PENDING order with payment method, address and note; `OrderSource.deliveryFeePaise` owns the delivery rule (dashboard free, storefront free above ₹499 else ₹25) | New channel = new `OrderSource` constant; per-shop delivery settings replace the constants later |
@@ -65,13 +67,12 @@ that owns its rule beats a class hierarchy nobody needs yet.
    order confirm (stock, then order save). Fix with a unit-of-work /
    `TransactionTemplate` once the database is always on (gap 1 removes
    the in-memory branch that blocks `@Transactional` today).
-4. **Idempotency adopted for orders only.** Order creation accepts an
-   `Idempotency-Key` header (claim-first, fingerprint conflict 409,
-   replay 200). Bills and due payments still double-apply on retry;
-   adopt the same `IdempotencyService` there before payments go live.
-   Claims abandoned by a crashed process are reclaimable after 2
-   minutes, so a crash between creating the order and recording
-   completion can still duplicate in that narrow window.
+4. **Idempotency crash window.** Orders, bills and due payments accept
+   an `Idempotency-Key` header (claim-first, fingerprint conflict 409,
+   replay 200). Claims abandoned by a crashed process are reclaimable
+   after 2 minutes, so a crash between creating the resource and
+   recording completion can still duplicate in that narrow window.
+   Add-due entries do not accept a key yet.
 5. **`PaymentMethod` behaviour is still thin.** UDHAAR posting landed
    2026-12-31 (`requiresCustomer` flag, DUE entry via
    `CustomerService`). UPI verification and refunds should extend the

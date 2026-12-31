@@ -5,6 +5,7 @@ import {
   adjustStock,
   createProduct,
   fetchProducts,
+  fetchSmartListing,
   formatPaise,
   Product,
   rupeesToPaise,
@@ -28,6 +29,8 @@ export default function ProductsPage() {
     imageUrl: "",
     mrp: "",
   });
+  const [listingNote, setListingNote] = useState("");
+  const [listingBusy, setListingBusy] = useState(false);
   const [editingSku, setEditingSku] = useState("");
   const [details, setDetails] = useState({
     category: "",
@@ -78,6 +81,42 @@ export default function ProductsPage() {
       setError(err instanceof Error ? err.message : "Could not add the product.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * Fills the store-page fields from the product name. The
+   * suggestion is editable text only - saving still happens through
+   * Add product, and the note names which generator answered.
+   */
+  async function applySmartListing() {
+    if (!user || !form.name.trim()) return;
+    setListingBusy(true);
+    setError("");
+    try {
+      const suggestion = await fetchSmartListing(user.shopSlug, {
+        name: form.name.trim(),
+        pricePaise: form.price ? rupeesToPaise(form.price) : undefined,
+        unitLabel: form.unitLabel.trim() || undefined,
+        category: form.category.trim() || undefined,
+      });
+      setForm((current) => ({
+        ...current,
+        category: suggestion.category,
+        description: suggestion.description,
+        unitLabel: suggestion.unitLabel,
+      }));
+      setListingNote(
+        `Smart listing applied (${suggestion.provider}) - ` +
+          `${suggestion.offerText} Tags: ${suggestion.tags.join(", ")}. ` +
+          "Edit anything before saving.",
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Smart listing is unavailable.",
+      );
+    } finally {
+      setListingBusy(false);
     }
   }
 
@@ -227,6 +266,15 @@ export default function ProductsPage() {
               placeholder="Chakki fresh whole wheat atta"
             />
           </label>
+          <button
+            type="button"
+            className="order-filter"
+            disabled={listingBusy || !form.name.trim()}
+            onClick={applySmartListing}
+          >
+            {listingBusy ? "Writing listing..." : "Smart listing from name"}
+          </button>
+          {listingNote && <p className="empty-state">{listingNote}</p>}
           <button className="cta-link" type="submit" disabled={busy}>
             {busy ? "Adding..." : "Add product"}
           </button>

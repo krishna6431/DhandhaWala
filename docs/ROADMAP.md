@@ -25,6 +25,8 @@ Built one meaningful commit at a time.
 - Create udhaar and customer dues ledger
 - Added Instagram and WhatsApp order capture
 - Create order status and shipping flow
+- Added WhatsApp dues reminder from the khata
+- Added idempotency keys for bills and due payments
 
 ## Phase 4 - Business operations
 
@@ -35,6 +37,7 @@ Built one meaningful commit at a time.
 
 ## Phase 5 - AI
 
+- Added smart listing copy from product name (local generator, provider strategy for external AI later)
 - Added photo-to-product listing generation
 - Create receipt scanning and expense extraction
 - Added reorder predictions

@@ -8,6 +8,10 @@ import com.dhandhawala.shop.ShopNotFoundException;
 import com.dhandhawala.shop.ShopService;
 import com.dhandhawala.shop.ShopType;
 import java.util.List;
+import com.dhandhawala.idempotency.IdempotencyConflictException;
+import com.dhandhawala.idempotency.IdempotentResult;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -100,4 +104,37 @@ class CustomerServiceTest {
                 customerService.createCustomer("no-such-shop",
                         new CreateCustomerRequest("Priya Verma", "9810012345", 0)));
     }
+
+    @Test
+    void sameKeyAndPayloadReplaysPaymentWithoutReducingBalanceTwice() {
+        Customer customer = createPriya(50000);
+        AdjustDueRequest request = new AdjustDueRequest(20000, "UPI payment");
+
+        IdempotentResult<CustomerDueEntry> first = customerService.recordPayment(
+                "sharma-kirana-store", customer.id(), request, "pay-key-1");
+        IdempotentResult<CustomerDueEntry> retry = customerService.recordPayment(
+                "sharma-kirana-store", customer.id(), request, "pay-key-1");
+
+        assertFalse(first.replayed());
+        assertTrue(retry.replayed());
+        assertEquals(first.value().id(), retry.value().id());
+        assertEquals(30000, customerService.getCustomer(
+                "sharma-kirana-store", customer.id()).outstandingDuePaise());
+        assertEquals(2, customerService.listDueEntries(
+                "sharma-kirana-store", customer.id()).size());
+    }
+
+    @Test
+    void sameKeyWithChangedAmountConflicts() {
+        Customer customer = createPriya(50000);
+        customerService.recordPayment("sharma-kirana-store", customer.id(),
+                new AdjustDueRequest(20000, "UPI payment"), "pay-key-2");
+
+        assertThrows(IdempotencyConflictException.class, () ->
+                customerService.recordPayment("sharma-kirana-store", customer.id(),
+                        new AdjustDueRequest(10000, "UPI payment"), "pay-key-2"));
+        assertEquals(30000, customerService.getCustomer(
+                "sharma-kirana-store", customer.id()).outstandingDuePaise());
+    }
+
 }

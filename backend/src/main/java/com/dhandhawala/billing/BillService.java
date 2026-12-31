@@ -2,6 +2,11 @@ package com.dhandhawala.billing;
 
 import com.dhandhawala.customer.AdjustDueRequest;
 import com.dhandhawala.customer.CustomerService;
+import com.dhandhawala.idempotency.IdempotencyKey;
+import com.dhandhawala.idempotency.IdempotencyOperation;
+import com.dhandhawala.idempotency.IdempotencyService;
+import com.dhandhawala.idempotency.IdempotentResult;
+import com.dhandhawala.idempotency.RequestFingerprint;
 import com.dhandhawala.persistence.BillEntity;
 import com.dhandhawala.persistence.BillRepository;
 import com.dhandhawala.product.Product;
@@ -11,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -30,21 +36,28 @@ import org.springframework.stereotype.Service;
  * if posting the due fails after the bill is saved, the bill is
  * removed and stock restored (compensating actions, since balance,
  * ledger and bill are not yet one transaction - see DESIGN_PATTERNS).
+ *
+ * Creation accepts an Idempotency-Key like order creation: a retry
+ * with the same key and payload replays the first bill, so stock and
+ * the UDHAAR khata posting can never double-apply on a double-tap.
  */
 @Service
 public class BillService {
 
     private final ProductService productService;
     private final CustomerService customerService;
+    private final IdempotencyService idempotencyService;
     private final Map<String, List<Bill>> billsByShop = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> nextBillNumberByShop = new ConcurrentHashMap<>();
     private final BillRepository billRepository;
 
     @Autowired
     public BillService(ProductService productService, CustomerService customerService,
+                       IdempotencyService idempotencyService,
                        ObjectProvider<BillRepository> billRepository) {
         this.productService = productService;
         this.customerService = customerService;
+        this.idempotencyService = idempotencyService;
         this.billRepository = billRepository.getIfAvailable();
     }
 
@@ -52,10 +65,65 @@ public class BillService {
     public BillService(ProductService productService, CustomerService customerService) {
         this.productService = productService;
         this.customerService = customerService;
+        this.idempotencyService = new IdempotencyService();
         this.billRepository = null;
     }
 
     public Bill createBill(String shopSlug, CreateBillRequest request) {
+        return createBill(shopSlug, request, null).value();
+    }
+
+    /**
+     * Idempotent bill creation. The fingerprint is built from the
+     * merged, sorted lines plus payment method and customer, so a
+     * retry that only reorders JSON items still replays, while the
+     * same key with a changed cart conflicts instead of silently
+     * returning the first bill.
+     */
+    public IdempotentResult<Bill> createBill(String shopSlug,
+                                             CreateBillRequest request,
+                                             String idempotencyKey) {
+        String fingerprint = RequestFingerprint.sha256(canonicalRequest(request));
+        return idempotencyService.execute(shopSlug,
+                IdempotencyOperation.CREATE_BILL,
+                IdempotencyKey.ofNullable(idempotencyKey),
+                fingerprint,
+                () -> createBillInternal(shopSlug, request),
+                Bill::id,
+                billId -> getBill(shopSlug, billId));
+    }
+
+    private String canonicalRequest(CreateBillRequest request) {
+        Map<String, Integer> quantityBySku = new TreeMap<>();
+        for (CreateBillRequest.BillItemRequest item : request.items()) {
+            quantityBySku.merge(item.sku().trim().toUpperCase(),
+                    item.quantity(), Integer::sum);
+        }
+        StringBuilder canonical = new StringBuilder()
+                .append(request.paymentMethod()).append('\n')
+                .append(request.customerId() == null ? "" : request.customerId());
+        for (Map.Entry<String, Integer> entry : quantityBySku.entrySet()) {
+            canonical.append('\n').append(entry.getKey())
+                    .append('=').append(entry.getValue());
+        }
+        return canonical.toString();
+    }
+
+    /** Loads a stored bill for an idempotent replay. */
+    public Bill getBill(String shopSlug, UUID billId) {
+        if (billRepository != null) {
+            return billRepository.findById(billId)
+                    .map(BillEntity::toBill)
+                    .filter(bill -> bill.shopSlug().equals(shopSlug))
+                    .orElseThrow(() -> new BillNotFoundException(shopSlug, billId));
+        }
+        return billsByShop.getOrDefault(shopSlug, List.of()).stream()
+                .filter(bill -> bill.id().equals(billId))
+                .findFirst()
+                .orElseThrow(() -> new BillNotFoundException(shopSlug, billId));
+    }
+
+    private Bill createBillInternal(String shopSlug, CreateBillRequest request) {
         if (request.paymentMethod().requiresCustomer() && request.customerId() == null) {
             throw new IllegalArgumentException(
                     "customerId is required for " + request.paymentMethod() + " bills");

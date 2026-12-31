@@ -10,5 +10,7 @@ package com.dhandhawala.idempotency;
  * IdempotencyService instead of being copied per endpoint.
  */
 public enum IdempotencyOperation {
-    CREATE_ORDER
+    CREATE_ORDER,
+    CREATE_BILL,
+    RECORD_DUE_PAYMENT
 }

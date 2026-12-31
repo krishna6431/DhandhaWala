@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   Bill,
   createBill,
@@ -33,6 +33,10 @@ export default function BillingPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  // One idempotency key per bill attempt: kept across retries of the
+  // same attempt (network drop, double tap) so the backend replays
+  // instead of duplicating, replaced only after a success.
+  const idempotencyKey = useRef<string>(crypto.randomUUID());
 
   const load = useCallback(async (shopSlug: string) => {
     try {
@@ -81,8 +85,13 @@ export default function BillingPage() {
         cart,
         method,
         method === "UDHAAR" ? customerId : undefined,
+        idempotencyKey.current,
       );
-      setBills((current) => [bill, ...(current ?? [])]);
+      idempotencyKey.current = crypto.randomUUID();
+      setBills((current) => [
+        bill,
+        ...(current ?? []).filter((item) => item.id !== bill.id),
+      ]);
       setCart([]);
       const customer = customers.find((item) => item.id === bill.customerId);
       setNotice(

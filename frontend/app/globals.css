@@ -247,6 +247,7 @@ html{scroll-behavior:auto}}
 .order-actions{display:flex;gap:9px;flex-wrap:wrap}
 .order-next,.order-cancel{padding:9px 16px;border-radius:999px;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
 .order-next{border:1px solid rgba(46,230,168,.55);background:rgba(46,230,168,.18);color:var(--emerald)}
+a.order-next{display:inline-flex;align-items:center;text-decoration:none}
 .order-cancel{border:1px solid var(--stroke);background:transparent;color:var(--muted)}
 .order-next:disabled,.order-cancel:disabled{opacity:.55;cursor:wait}
 

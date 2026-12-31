@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   adjustDue,
   createCustomer,
@@ -9,7 +9,9 @@ import {
   fetchCustomers,
   fetchDueEntries,
   formatPaise,
+  getSavedShop,
   rupeesToPaise,
+  whatsappDueReminderUrl,
 } from "../../lib/api";
 import { CheckingLogin, DashboardShell, useSession } from "../shell";
 
@@ -24,6 +26,10 @@ export default function CustomersPage() {
   const [entries, setEntries] = useState<DueEntry[]>([]);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  // One idempotency key per payment attempt, kept across retries so
+  // a double-tap replays the ledger entry instead of paying twice.
+  const paymentKey = useRef<string>(crypto.randomUUID());
+  const shopName = getSavedShop()?.name ?? user?.shopSlug ?? "our shop";
 
   const load = useCallback(
     async (shopSlug: string) => {
@@ -92,8 +98,15 @@ export default function CustomersPage() {
         kind,
         rupeesToPaise(amount),
         note.trim() || undefined,
+        kind === "payments" ? paymentKey.current : undefined,
       );
-      setEntries((current) => [...current, entry]);
+      if (kind === "payments") {
+        paymentKey.current = crypto.randomUUID();
+      }
+      setEntries((current) => [
+        ...current.filter((item) => item.id !== entry.id),
+        entry,
+      ]);
       setAmount("");
       setNote("");
       await load(user.shopSlug);
@@ -197,6 +210,22 @@ export default function CustomersPage() {
                         ? `${formatPaise(customer.outstandingDuePaise)} due`
                         : "Settled"}
                     </strong>
+                    {(() => {
+                      const reminderUrl = whatsappDueReminderUrl(
+                        customer,
+                        shopName,
+                      );
+                      return reminderUrl ? (
+                        <a
+                          className="order-next"
+                          href={reminderUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          WhatsApp reminder
+                        </a>
+                      ) : null;
+                    })()}
                     <button
                       type="button"
                       className="order-next"
