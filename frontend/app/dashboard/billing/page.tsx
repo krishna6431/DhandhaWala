@@ -4,7 +4,9 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   Bill,
   createBill,
+  Customer,
   fetchBills,
+  fetchCustomers,
   fetchProducts,
   formatPaise,
   PaymentMethod,
@@ -25,6 +27,9 @@ export default function BillingPage() {
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [method, setMethod] = useState<PaymentMethod>("CASH");
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerId, setCustomerId] = useState("");
+  const [customersHidden, setCustomersHidden] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,6 +39,15 @@ export default function BillingPage() {
       setProducts(await fetchProducts(shopSlug));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load products.");
+    }
+    try {
+      setCustomers(await fetchCustomers(shopSlug));
+      setCustomersHidden(false);
+    } catch {
+      // Staff can bill but customer phones/dues are manager-and-above,
+      // so the udhaar picker stays hidden for them.
+      setCustomers([]);
+      setCustomersHidden(true);
     }
     try {
       const list = await fetchBills(shopSlug);
@@ -54,16 +68,31 @@ export default function BillingPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!user || cart.length === 0) return;
+    if (method === "UDHAAR" && !customerId) {
+      setError("Pick a customer for the udhaar bill - the due goes to their khata.");
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const bill = await createBill(user.shopSlug, cart, method);
+      const bill = await createBill(
+        user.shopSlug,
+        cart,
+        method,
+        method === "UDHAAR" ? customerId : undefined,
+      );
       setBills((current) => [bill, ...(current ?? [])]);
       setCart([]);
+      const customer = customers.find((item) => item.id === bill.customerId);
       setNotice(
-        `Bill #${bill.billNumber} created - ${formatPaise(bill.totalPaise)} by ${bill.paymentMethod}. Stock updated.`,
+        bill.paymentMethod === "UDHAAR" && customer
+          ? `Bill #${bill.billNumber} created - ${formatPaise(bill.totalPaise)} udhaar added to ${customer.name}'s khata. Stock updated.`
+          : `Bill #${bill.billNumber} created - ${formatPaise(bill.totalPaise)} by ${bill.paymentMethod}. Stock updated.`,
       );
+      if (bill.paymentMethod === "UDHAAR") {
+        setCustomers(await fetchCustomers(user.shopSlug).catch(() => customers));
+      }
       setProducts(await fetchProducts(user.shopSlug));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the bill.");
@@ -111,10 +140,35 @@ export default function BillingPage() {
               </button>
             ))}
           </div>
+          {method === "UDHAAR" &&
+            (customers.length > 0 ? (
+              <div className="module-form"><label>
+                Customer (due goes to their khata)
+                <select
+                  value={customerId}
+                  onChange={(event) => setCustomerId(event.target.value)}
+                  required
+                >
+                  <option value="">Select customer</option>
+                  {customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.name} · {customer.phone} · due{" "}
+                      {formatPaise(customer.outstandingDuePaise)}
+                    </option>
+                  ))}
+                </select>
+              </label></div>
+            ) : (
+              <p className="empty-state">
+                {customersHidden
+                  ? "Udhaar billing needs a manager or owner login, because customer dues are not visible to staff."
+                  : "Add a customer first from the Customers page, then bill on udhaar."}
+              </p>
+            ))}
           <button
             className="cta-link"
             type="submit"
-            disabled={busy || cart.length === 0}
+            disabled={busy || cart.length === 0 || (method === "UDHAAR" && !customerId)}
           >
             {busy ? "Creating bill..." : "Create bill"}
           </button>

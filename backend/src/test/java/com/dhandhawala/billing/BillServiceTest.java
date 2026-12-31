@@ -3,6 +3,12 @@ package com.dhandhawala.billing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.dhandhawala.customer.CreateCustomerRequest;
+import com.dhandhawala.customer.Customer;
+import com.dhandhawala.customer.CustomerDueEntry;
+import com.dhandhawala.customer.CustomerNotFoundException;
+import com.dhandhawala.customer.CustomerService;
+import com.dhandhawala.customer.DueEntryType;
 import com.dhandhawala.product.CreateProductRequest;
 import com.dhandhawala.product.InsufficientStockException;
 import com.dhandhawala.product.ProductService;
@@ -10,19 +16,22 @@ import com.dhandhawala.shop.CreateShopRequest;
 import com.dhandhawala.shop.ShopService;
 import com.dhandhawala.shop.ShopType;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class BillServiceTest {
 
     private ProductService productService;
+    private CustomerService customerService;
     private BillService billService;
 
     @BeforeEach
     void setUp() {
         ShopService shopService = new ShopService();
         productService = new ProductService(shopService);
-        billService = new BillService(productService);
+        customerService = new CustomerService(shopService);
+        billService = new BillService(productService, customerService);
         shopService.createShop(new CreateShopRequest(
                 "Sharma Kirana Store", "Ramesh Sharma", ShopType.KIRANA, "Gurugram", null));
         productService.createProduct("sharma-kirana-store",
@@ -65,5 +74,74 @@ class BillServiceTest {
 
         assertEquals(25, productService.getProduct("sharma-kirana-store", "ATTA-10").stockQuantity());
         assertEquals(0, billService.listBills("sharma-kirana-store").size());
+    }
+
+    private Customer createPriya(long openingDuePaise) {
+        return customerService.createCustomer("sharma-kirana-store",
+                new CreateCustomerRequest("Priya Verma", "9810012345", openingDuePaise));
+    }
+
+    @Test
+    void udhaarBillPostsDueEntryToCustomerKhata() {
+        Customer priya = createPriya(50000);
+
+        Bill bill = billService.createBill("sharma-kirana-store", new CreateBillRequest(
+                List.of(new CreateBillRequest.BillItemRequest("ATTA-10", 1),
+                        new CreateBillRequest.BillItemRequest("SUGAR-1", 2)),
+                PaymentMethod.UDHAAR, priya.id()));
+
+        assertEquals(priya.id(), bill.customerId());
+        long expectedDue = 50000 + 54900 + 2 * 4500;
+        assertEquals(expectedDue, customerService.getCustomer(
+                "sharma-kirana-store", priya.id()).outstandingDuePaise());
+        List<CustomerDueEntry> entries = customerService.listDueEntries(
+                "sharma-kirana-store", priya.id());
+        assertEquals(2, entries.size());
+        CustomerDueEntry posted = entries.get(1);
+        assertEquals(DueEntryType.DUE, posted.type());
+        assertEquals(bill.totalPaise(), posted.amountPaise());
+        assertEquals(expectedDue, posted.balanceAfterPaise());
+        assertEquals("Bill #" + bill.billNumber(), posted.note());
+        assertEquals(24, productService.getProduct(
+                "sharma-kirana-store", "ATTA-10").stockQuantity());
+    }
+
+    @Test
+    void udhaarBillWithoutCustomerIsRejectedBeforeStockMoves() {
+        assertThrows(IllegalArgumentException.class, () -> billService.createBill(
+                "sharma-kirana-store", new CreateBillRequest(
+                        List.of(new CreateBillRequest.BillItemRequest("ATTA-10", 1)),
+                        PaymentMethod.UDHAAR)));
+
+        assertEquals(25, productService.getProduct(
+                "sharma-kirana-store", "ATTA-10").stockQuantity());
+        assertEquals(0, billService.listBills("sharma-kirana-store").size());
+    }
+
+    @Test
+    void udhaarBillForUnknownCustomerIsRejectedBeforeStockMoves() {
+        assertThrows(CustomerNotFoundException.class, () -> billService.createBill(
+                "sharma-kirana-store", new CreateBillRequest(
+                        List.of(new CreateBillRequest.BillItemRequest("ATTA-10", 1)),
+                        PaymentMethod.UDHAAR, UUID.randomUUID())));
+
+        assertEquals(25, productService.getProduct(
+                "sharma-kirana-store", "ATTA-10").stockQuantity());
+        assertEquals(0, billService.listBills("sharma-kirana-store").size());
+    }
+
+    @Test
+    void cashBillLinkedToCustomerCreatesNoDue() {
+        Customer priya = createPriya(0);
+
+        Bill bill = billService.createBill("sharma-kirana-store", new CreateBillRequest(
+                List.of(new CreateBillRequest.BillItemRequest("SUGAR-1", 1)),
+                PaymentMethod.CASH, priya.id()));
+
+        assertEquals(priya.id(), bill.customerId());
+        assertEquals(0, customerService.getCustomer(
+                "sharma-kirana-store", priya.id()).outstandingDuePaise());
+        assertEquals(0, customerService.listDueEntries(
+                "sharma-kirana-store", priya.id()).size());
     }
 }

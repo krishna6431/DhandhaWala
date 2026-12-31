@@ -17,6 +17,7 @@ that owns its rule beats a class hierarchy nobody needs yet.
 | Bills and orders | Snapshot | Lines copy product name and price at sale time | Price edits never rewrite history |
 | Customers | Append-only ledger | `customer_due_entries` with balance-after per entry | Discount/write-off = new `DueEntryType` |
 | Due changes | Strategy via enum polymorphism | `DueEntryType.applyTo` owns DUE vs PAYMENT balance rule | One `adjustDue` flow in `CustomerService` |
+| Udhaar billing | Strategy flag on enum + compensating actions | `PaymentMethod.requiresCustomer` (UDHAAR only); `BillService` validates the customer before stock moves, posts a DUE entry (`Bill #N`) via `CustomerService` after saving the bill, and removes the bill + restores stock if posting fails | A future receivable method flips `requiresCustomer`; a future refund posts a PAYMENT entry the same way |
 | Stock and payments | Atomic conditional update | `WHERE stock + delta >= 0`, `WHERE outstanding >= amount` | Same guard shape for any never-negative balance |
 | Entities | Static factory | `Entity.from(domain)` / `toDomain()` | Mapping stays out of services |
 | API input | DTO + Bean Validation | Request records per endpoint | Domain records stay persistence- and web-free |
@@ -68,10 +69,11 @@ that owns its rule beats a class hierarchy nobody needs yet.
    Claims abandoned by a crashed process are reclaimable after 2
    minutes, so a crash between creating the order and recording
    completion can still duplicate in that narrow window.
-5. **`PaymentMethod` is a plain enum.** When UPI verification, udhaar
-   posting to the customer ledger, or refunds arrive, give each method
-   its behaviour (Strategy) instead of branching in `BillService`.
-   UDHAAR bills should post a DUE entry through `CustomerService`.
+5. **`PaymentMethod` behaviour is still thin.** UDHAAR posting landed
+   2026-12-31 (`requiresCustomer` flag, DUE entry via
+   `CustomerService`). UPI verification and refunds should extend the
+   enum's behaviour (Strategy) the same way instead of branching in
+   `BillService`.
 6. **No `Money` value object.** Paise `long`s are correct but untyped;
    a small `Money` record would stop mixing price and quantity. Worth
    it when GST/tax calculation lands, invasive before that.

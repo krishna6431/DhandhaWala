@@ -284,6 +284,8 @@ export type Bill = {
   lines: ShopOrder["lines"];
   totalPaise: number;
   paymentMethod: PaymentMethod;
+  /** Set on UDHAAR bills; the total is posted to this customer's khata. */
+  customerId: string | null;
   createdAt: string;
 };
 
@@ -295,10 +297,11 @@ export function createBill(
   shopSlug: string,
   items: { sku: string; quantity: number }[],
   paymentMethod: PaymentMethod,
+  customerId?: string,
 ): Promise<Bill> {
   return apiFetch<Bill>(`${shopPath(shopSlug)}/bills`, {
     method: "POST",
-    body: JSON.stringify({ items, paymentMethod }),
+    body: JSON.stringify({ items, paymentMethod, customerId }),
   });
 }
 

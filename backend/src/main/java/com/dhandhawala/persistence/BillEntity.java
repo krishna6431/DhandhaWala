@@ -48,6 +48,10 @@ public class BillEntity {
     @Column(nullable = false, length = 16)
     private PaymentMethod paymentMethod;
 
+    /** Set on UDHAAR bills; the matching DUE entry lives in the khata. */
+    @Column(name = "customer_id")
+    private UUID customerId;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -62,6 +66,7 @@ public class BillEntity {
         entity.lines = bill.lines().stream().map(BillLineEntity::from).toList();
         entity.totalPaise = bill.totalPaise();
         entity.paymentMethod = bill.paymentMethod();
+        entity.customerId = bill.customerId();
         entity.createdAt = bill.createdAt();
         return entity;
     }
@@ -69,6 +74,6 @@ public class BillEntity {
     public Bill toBill() {
         return new Bill(id, shopSlug, billNumber,
                 lines.stream().map(BillLineEntity::toBillLine).toList(),
-                totalPaise, paymentMethod, createdAt);
+                totalPaise, paymentMethod, customerId, createdAt);
     }
 }

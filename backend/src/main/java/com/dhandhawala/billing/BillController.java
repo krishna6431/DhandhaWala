@@ -2,6 +2,7 @@ package com.dhandhawala.billing;
 
 import com.dhandhawala.auth.Permission;
 import com.dhandhawala.auth.RequirePermission;
+import com.dhandhawala.customer.CustomerNotFoundException;
 import com.dhandhawala.product.InsufficientStockException;
 import com.dhandhawala.product.ProductNotFoundException;
 import com.dhandhawala.shop.ShopNotFoundException;
@@ -40,7 +41,8 @@ public class BillController {
         return billService.listBills(slug);
     }
 
-    @ExceptionHandler({ProductNotFoundException.class, ShopNotFoundException.class})
+    @ExceptionHandler({ProductNotFoundException.class, ShopNotFoundException.class,
+            CustomerNotFoundException.class})
     public ResponseEntity<String> handleNotFound(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(exception.getMessage());
     }

@@ -8,6 +8,8 @@ import java.util.UUID;
  * A completed sale. Each line snapshots the product name and unit price at
  * billing time, so editing a product price later never rewrites an old bill.
  * All amounts are paise as long, matching the product catalog.
+ * customerId is set on UDHAAR bills, whose total is posted as a DUE
+ * entry to that customer's khata, and null for counter settlements.
  */
 public record Bill(
         UUID id,
@@ -16,6 +18,7 @@ public record Bill(
         List<BillLine> lines,
         long totalPaise,
         PaymentMethod paymentMethod,
+        UUID customerId,
         Instant createdAt) {
 
     public record BillLine(

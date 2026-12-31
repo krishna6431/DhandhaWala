@@ -1,5 +1,7 @@
 package com.dhandhawala.billing;
 
+import com.dhandhawala.customer.AdjustDueRequest;
+import com.dhandhawala.customer.CustomerService;
 import com.dhandhawala.persistence.BillEntity;
 import com.dhandhawala.persistence.BillRepository;
 import com.dhandhawala.product.Product;
@@ -21,29 +23,47 @@ import org.springframework.stereotype.Service;
  * Duplicate SKUs merge first; if any line fails, deducted lines go back.
  * Bills persist to PostgreSQL when DATABASE_URL is configured and the
  * per-shop bill number continues from the stored maximum.
+ *
+ * An UDHAAR bill also posts a DUE entry to the customer's khata via
+ * CustomerService, so the bill and the ledger never disagree about
+ * who owes what. The customer is validated before stock moves, and
+ * if posting the due fails after the bill is saved, the bill is
+ * removed and stock restored (compensating actions, since balance,
+ * ledger and bill are not yet one transaction - see DESIGN_PATTERNS).
  */
 @Service
 public class BillService {
 
     private final ProductService productService;
+    private final CustomerService customerService;
     private final Map<String, List<Bill>> billsByShop = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> nextBillNumberByShop = new ConcurrentHashMap<>();
     private final BillRepository billRepository;
 
     @Autowired
-    public BillService(ProductService productService,
+    public BillService(ProductService productService, CustomerService customerService,
                        ObjectProvider<BillRepository> billRepository) {
         this.productService = productService;
+        this.customerService = customerService;
         this.billRepository = billRepository.getIfAvailable();
     }
 
     /** In-memory constructor for unit tests. */
-    public BillService(ProductService productService) {
+    public BillService(ProductService productService, CustomerService customerService) {
         this.productService = productService;
+        this.customerService = customerService;
         this.billRepository = null;
     }
 
     public Bill createBill(String shopSlug, CreateBillRequest request) {
+        if (request.paymentMethod().requiresCustomer() && request.customerId() == null) {
+            throw new IllegalArgumentException(
+                    "customerId is required for " + request.paymentMethod() + " bills");
+        }
+        if (request.customerId() != null) {
+            // Fail before stock moves if the customer is not this shop's.
+            customerService.getCustomer(shopSlug, request.customerId());
+        }
         Map<String, Integer> quantityBySku = new LinkedHashMap<>();
         for (CreateBillRequest.BillItemRequest item : request.items()) {
             quantityBySku.merge(item.sku().trim().toUpperCase(), item.quantity(), Integer::sum);
@@ -70,16 +90,21 @@ public class BillService {
                 : nextBillNumberByShop.computeIfAbsent(shopSlug, slug -> new AtomicLong())
                         .incrementAndGet();
         Bill bill = new Bill(UUID.randomUUID(), shopSlug, billNumber, List.copyOf(lines),
-                totalPaise, request.paymentMethod(), Instant.now());
-        if (billRepository != null) {
-            try {
+                totalPaise, request.paymentMethod(), request.customerId(), Instant.now());
+        try {
+            if (billRepository != null) {
                 billRepository.save(BillEntity.from(bill));
-            } catch (RuntimeException failure) {
-                restore(shopSlug, deducted);
-                throw failure;
+            } else {
+                billsByShop.computeIfAbsent(shopSlug, slug -> new ArrayList<>()).add(bill);
             }
-        } else {
-            billsByShop.computeIfAbsent(shopSlug, slug -> new ArrayList<>()).add(bill);
+            if (request.paymentMethod().requiresCustomer()) {
+                customerService.addDue(shopSlug, request.customerId(),
+                        new AdjustDueRequest(totalPaise, "Bill #" + billNumber));
+            }
+        } catch (RuntimeException failure) {
+            removeBill(shopSlug, bill.id());
+            restore(shopSlug, deducted);
+            throw failure;
         }
         return bill;
     }
@@ -91,6 +116,15 @@ public class BillService {
                     .stream().map(BillEntity::toBill).toList();
         }
         return List.copyOf(billsByShop.getOrDefault(shopSlug, List.of()));
+    }
+
+    private void removeBill(String shopSlug, UUID billId) {
+        if (billRepository != null) {
+            billRepository.deleteById(billId);
+            return;
+        }
+        billsByShop.getOrDefault(shopSlug, List.of())
+                .removeIf(bill -> bill.id().equals(billId));
     }
 
     private void restore(String shopSlug, List<Map.Entry<String, Integer>> deducted) {
