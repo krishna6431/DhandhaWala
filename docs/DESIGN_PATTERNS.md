@@ -24,6 +24,7 @@ that owns its rule beats a class hierarchy nobody needs yet.
 | OTP | Clock injection | `OtpService` takes a `Clock` | Deterministic expiry tests |
 | Endpoint security | Declarative annotation + interceptor (Chain of Responsibility) | `@RequirePermission` per endpoint, `AuthInterceptor` checks token, tenant slug, RBAC | New endpoint = one annotation; new permission = enum + policy entry |
 | Verified-email signup | Shared pending-signup hand-off | `PendingSignupService` for Google and email OTP | New login provider proves email, reuses shop-completion flow |
+| Retried creates | Claim-first idempotency | `IdempotencyService.execute` with `(shop, operation, key)` unique constraint and SHA-256 payload fingerprint; order creation is the first adopter | New endpoint = one `IdempotencyOperation` constant + one `execute(...)` call; replay returns the stored result, changed payload conflicts 409 |
 
 ## Rules for new slices
 
@@ -57,9 +58,13 @@ that owns its rule beats a class hierarchy nobody needs yet.
    order confirm (stock, then order save). Fix with a unit-of-work /
    `TransactionTemplate` once the database is always on (gap 1 removes
    the in-memory branch that blocks `@Transactional` today).
-4. **No idempotency keys.** Retried bill, order or payment requests can
-   double-apply. Add a client-supplied idempotency key with a unique
-   constraint per shop before payments go live.
+4. **Idempotency adopted for orders only.** Order creation accepts an
+   `Idempotency-Key` header (claim-first, fingerprint conflict 409,
+   replay 200). Bills and due payments still double-apply on retry;
+   adopt the same `IdempotencyService` there before payments go live.
+   Claims abandoned by a crashed process are reclaimable after 2
+   minutes, so a crash between creating the order and recording
+   completion can still duplicate in that narrow window.
 5. **`PaymentMethod` is a plain enum.** When UPI verification, udhaar
    posting to the customer ledger, or refunds arrive, give each method
    its behaviour (Strategy) instead of branching in `BillService`.

@@ -21,6 +21,7 @@ public class CorsConfig implements WebMvcConfigurer {
                         "http://localhost:*")
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
+                .exposedHeaders("Idempotency-Replayed")
                 .maxAge(3600);
     }
 }

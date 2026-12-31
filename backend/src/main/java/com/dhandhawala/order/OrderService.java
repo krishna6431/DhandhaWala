@@ -1,5 +1,10 @@
 package com.dhandhawala.order;
 
+import com.dhandhawala.idempotency.IdempotencyKey;
+import com.dhandhawala.idempotency.IdempotencyOperation;
+import com.dhandhawala.idempotency.IdempotencyService;
+import com.dhandhawala.idempotency.IdempotentResult;
+import com.dhandhawala.idempotency.RequestFingerprint;
 import com.dhandhawala.persistence.OrderEntity;
 import com.dhandhawala.persistence.OrderRepository;
 import com.dhandhawala.product.Product;
@@ -9,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -22,33 +28,88 @@ import org.springframework.stereotype.Service;
  * confirmed cannot block inventory. Cancelling a confirmed order restores
  * its stock. Orders persist to PostgreSQL when DATABASE_URL is configured
  * and the per-shop order number continues from the stored maximum.
+ *
+ * Creation accepts an Idempotency-Key: a double-tap or a retry after a
+ * timeout with the same key and payload replays the first order instead
+ * of creating a duplicate, while the same key with a changed payload is
+ * a conflict. The rules live in IdempotencyService so bills and payments
+ * adopt them the same way later.
  */
 @Service
 public class OrderService {
 
     private final ProductService productService;
+    private final IdempotencyService idempotencyService;
     private final Map<String, List<Order>> ordersByShop = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> nextOrderNumberByShop = new ConcurrentHashMap<>();
     private final OrderRepository orderRepository;
 
     @Autowired
     public OrderService(ProductService productService,
+                        IdempotencyService idempotencyService,
                         ObjectProvider<OrderRepository> orderRepository) {
         this.productService = productService;
+        this.idempotencyService = idempotencyService;
         this.orderRepository = orderRepository.getIfAvailable();
     }
 
     /** In-memory constructor for unit tests. */
     public OrderService(ProductService productService) {
         this.productService = productService;
+        this.idempotencyService = new IdempotencyService();
         this.orderRepository = null;
     }
 
     public Order createOrder(String shopSlug, CreateOrderRequest request) {
+        return createOrder(shopSlug, request, null).value();
+    }
+
+    public IdempotentResult<Order> createOrder(String shopSlug,
+                                               CreateOrderRequest request,
+                                               String idempotencyKey) {
+        Map<String, Integer> quantityBySku = mergedQuantities(request);
+        // Fingerprint before any product lookup, so a replay returns the
+        // original snapshot even if prices changed since the first try.
+        String fingerprint = RequestFingerprint.sha256(
+                canonicalRequest(request, quantityBySku));
+        return idempotencyService.execute(shopSlug,
+                IdempotencyOperation.CREATE_ORDER,
+                IdempotencyKey.ofNullable(idempotencyKey),
+                fingerprint,
+                () -> createOrderInternal(shopSlug, request, quantityBySku),
+                Order::id,
+                orderId -> getOrder(shopSlug, orderId));
+    }
+
+    private Map<String, Integer> mergedQuantities(CreateOrderRequest request) {
         Map<String, Integer> quantityBySku = new LinkedHashMap<>();
         for (CreateOrderRequest.OrderItemRequest item : request.items()) {
             quantityBySku.merge(item.sku().trim().toUpperCase(), item.quantity(), Integer::sum);
         }
+        return quantityBySku;
+    }
+
+    /**
+     * Same logical request, same fingerprint: fields trimmed, duplicate
+     * SKUs merged and items sorted, so item order in the JSON does not
+     * turn a retry into a false conflict.
+     */
+    private String canonicalRequest(CreateOrderRequest request,
+                                    Map<String, Integer> quantityBySku) {
+        StringBuilder canonical = new StringBuilder()
+                .append(request.customerName().trim()).append('\n')
+                .append(request.customerPhone() == null
+                        ? "" : request.customerPhone().trim());
+        for (Map.Entry<String, Integer> entry
+                : new TreeMap<>(quantityBySku).entrySet()) {
+            canonical.append('\n').append(entry.getKey())
+                    .append('=').append(entry.getValue());
+        }
+        return canonical.toString();
+    }
+
+    private Order createOrderInternal(String shopSlug, CreateOrderRequest request,
+                              Map<String, Integer> quantityBySku) {
         List<Order.OrderLine> lines = new ArrayList<>();
         long totalPaise = 0;
         for (Map.Entry<String, Integer> entry : quantityBySku.entrySet()) {
